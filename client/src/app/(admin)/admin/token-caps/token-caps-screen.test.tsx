@@ -37,7 +37,8 @@ describe("Token caps screen (#776)", { timeout: 20_000 }, () => {
       [`GET ${caps(P1)}`]: { body: view(DEFAULT, 0), etag: '"0"' },
     });
     renderWithRefine(<TokenCapsScreen />);
-    expect(await screen.findByText(DEFAULTS_MESSAGE)).toBeDefined();
+    // The first antd form render in the file takes ~1.5s in jsdom on dev too (cold cssinjs), past findBy's 1s.
+    expect(await screen.findByText(DEFAULTS_MESSAGE, {}, { timeout: 5_000 })).toBeDefined();
     expect((await field(/Workflow build/)).value).toBe("2000000");
   });
 
