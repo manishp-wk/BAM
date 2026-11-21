@@ -1,4 +1,4 @@
-"""Pure-ASGI middleware: correlation id, access log, 500 net, body limit, no-store."""
+"""Pure-ASGI middleware: correlation id, access log, 500 net, body limit, no-store, internal."""
 
 import logging
 import re
@@ -188,3 +188,32 @@ class NoStoreMiddleware:
             await send(message)
 
         await self.app(scope, receive, send_no_store)
+
+
+class InternalOnlyMiddleware:
+    """`/api/v1/internal/*` answers only on the internal listener (#219), 404 anywhere else.
+
+    Default-deny by path, so every future internal route is covered without its own setting.
+    `python -m sbam_api.serve` adds that unpublished listener; `scope["server"]` is the local
+    address the request arrived on, so the published port never reaches these routes, whatever
+    the caller sends.
+    """
+
+    def __init__(self, app: ASGIApp, prefix: str, port: int) -> None:
+        self.app = app
+        self.prefix = prefix.rstrip("/")
+        self.port = port
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        path: str = scope.get("path", "")
+        if (
+            scope["type"] in ("http", "websocket")
+            and (path == self.prefix or path.startswith(self.prefix + "/"))
+            and (scope.get("server") or (None, None))[1] != self.port
+        ):
+            if scope["type"] == "websocket":
+                await send({"type": "websocket.close", "code": 1008})
+                return
+            await send_problem(send, ApiError(404, ErrorCode.NOT_FOUND, "Not found"))
+            return
+        await self.app(scope, receive, send)

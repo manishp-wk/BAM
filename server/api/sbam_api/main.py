@@ -26,6 +26,7 @@ from sbam_api.core.logging import configure_logging
 from sbam_api.core.middleware import (
     BodyLimitMiddleware,
     CorrelationIdMiddleware,
+    InternalOnlyMiddleware,
     NoStoreMiddleware,
 )
 from sbam_api.core.ratelimit import AuditThrottle, RateLimiter, SharedBudget
@@ -164,6 +165,10 @@ def create_app(
     )
     app.add_middleware(NoStoreMiddleware)
     app.add_middleware(RequestSessionMiddleware)  # one session per request (A-12)
+    # /internal/* only on the unpublished listener (#219), checked before a session opens.
+    app.add_middleware(
+        InternalOnlyMiddleware, prefix=f"{API_BASE}/internal", port=settings.sbam_internal_port
+    )
     app.add_middleware(CorrelationIdMiddleware)
     configure_telemetry(app, settings)  # wraps the whole stack: one server span per request
     return app
