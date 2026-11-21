@@ -7,23 +7,14 @@
   --shell-picked: #006c99;
   --shell-menu: #ffffff;
 }
-.portal-shell[data-theme="dark"] {
-  --shell-line: #22395c;
-  --shell-text: #e6edf7;
-  --shell-muted: #93a6c2;
-  --shell-pick: #1c2e51;
-  --shell-picked: #5b83f2;
-  --shell-menu: #101e32;
-  color-scheme: dark;
-}
-
-:root[data-sbam-theme="dark"] {
-  /* The ui-kit table and badge colours (components/ui-kit/grid.tsx), dark. */
-  --sbam-muted: #93a6c2;
-  --sbam-grid-head: #142540;
-  --sbam-grid-line: #22395c;
-  --sbam-grid-hover: #1a2e4d;
-  --sbam-badge-bg: #22395c;
+/* The admin frame (#972) reads the Workbench tokens (bullm-tokens.css). */
+.bam-admin.portal-shell {
+  --shell-line: var(--border);
+  --shell-text: var(--text);
+  --shell-muted: var(--muted);
+  --shell-pick: var(--surface-3);
+  --shell-picked: var(--accent-txt);
+  --shell-menu: var(--surface);
 }
 
 .portal-sider {
@@ -170,53 +161,6 @@
   }
 }
 
-/* Admin | Admin Masters switch (#869) */
-.mode-toggle {
-  display: inline-flex;
-  flex-shrink: 0;
-  padding: 3px;
-  gap: 2px;
-  border: 1px solid var(--shell-line);
-  border-radius: 10px;
-  background: var(--shell-menu);
-}
-.mode-toggle-option {
-  padding: 5px 12px;
-  border-radius: 7px;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.3;
-  white-space: nowrap;
-  color: var(--shell-muted);
-}
-.mode-toggle-option:hover {
-  color: var(--shell-text);
-}
-.mode-toggle-option[data-active="true"] {
-  background: var(--shell-pick);
-  color: var(--shell-picked);
-}
-.mode-toggle-option:focus-visible {
-  outline: 2px solid var(--shell-picked);
-  outline-offset: 1px;
-}
-@media (max-width: 640px) {
-  /* Phone widths: the switch takes its own row under the title and icons instead of widening the page. */
-  .portal-header {
-    flex-wrap: wrap;
-    height: auto !important;
-    padding: 8px 12px !important;
-  }
-  .portal-header .mode-toggle {
-    order: 10;
-    width: 100%;
-  }
-  .portal-header .mode-toggle-option {
-    flex: 1;
-    text-align: center;
-  }
-}
-
 /* Admin Masters project list (#869) */
 .repo-list {
   list-style: none;
@@ -232,4 +176,382 @@
 }
 .repo-row:last-child {
   border-bottom: 0;
+}
+
+/* ===== Admin frame (#972): the Workbench shell, after workbench/styles.css:86-160 and v3.css:26-228 ===== */
+html.bam-admin,
+.admin-frame {
+  background: var(--bg);
+  color: var(--text);
+}
+.admin-frame {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  font-size: 14px;
+}
+.af-top {
+  min-height: 56px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 20px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  box-shadow: inset 0 -2px 0 var(--accent-ink); /* the env marker */
+}
+.af-brand {
+  flex: none;
+  display: flex;
+}
+.af-brand img {
+  display: block;
+  height: 46px;
+  width: auto;
+}
+.af-crumbs {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.af-crumbs strong {
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.af-right {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bam-admin .icon-btn,
+.admin-frame .portal-avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+}
+.admin-frame .portal-avatar {
+  color: var(--accent-txt);
+}
+.admin-frame .portal-account {
+  margin-left: 0;
+}
+.bam-admin .icon-btn:focus-visible,
+.admin-frame .portal-avatar:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+}
+.af-burger {
+  display: none !important;
+}
+
+/* The Admin | Admin Masters switch as the glass env switch (workbench/styles.css:104-160): the current mode is the sphere. */
+.bam-admin .env-glass {
+  --c-core: #1e86e0;
+  --c-deep: #0068a8;
+  --c-bloom: #8ccbff;
+  --c-halo: rgb(30 134 224 / 0.45);
+  --c-text: #eaf4ff;
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 34px;
+  padding: 2px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0.04));
+  border: 1px solid rgb(255 255 255 / 0.22);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.28),
+    inset 0 -1px 0 rgb(0 0 0 / 0.18),
+    0 4px 16px -4px var(--c-halo);
+  backdrop-filter: blur(6px) saturate(140%);
+}
+.bam-admin[data-theme="light"] .env-glass {
+  --c-text: #063f68;
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.85), rgb(235 241 250 / 0.6));
+  border-color: var(--border);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 -1px 0 rgb(20 40 80 / 0.08),
+    0 4px 14px -4px var(--c-halo);
+}
+.env-glass .eg-opt {
+  height: 28px;
+  display: grid;
+  place-items: center;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--c-text);
+  opacity: 0.75;
+}
+.env-glass .eg-opt:hover {
+  opacity: 1;
+  color: var(--c-text);
+}
+.env-glass .eg-opt[aria-current="page"] {
+  opacity: 1;
+  color: #fff;
+  background:
+    radial-gradient(
+      60% 55% at 50% 58%,
+      color-mix(in srgb, var(--c-bloom) 70%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(circle at 50% 45%, var(--c-core) 0%, var(--c-core) 45%, var(--c-deep) 100%);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.6),
+    inset 0 3px 5px rgb(255 255 255 / 0.28),
+    inset 0 -4px 7px rgb(0 0 0 / 0.22),
+    0 0 14px var(--c-halo);
+}
+.env-glass .eg-opt:focus-visible {
+  outline: 2px solid var(--c-core);
+  outline-offset: 2px;
+}
+
+/* Body: NAVIGATE, divider, workspace on a 12px --bg gutter (the 6px divider plus 3px gaps make the 12px). */
+.af-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  column-gap: 3px;
+  padding: 12px;
+  background: var(--bg);
+}
+.bam-admin .shell-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.bam-admin .shell-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 52px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+}
+.af-nav .shell-head h2 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text);
+}
+.nv-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.nv-card {
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.nv-card-title {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+}
+.nv-search {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.nv-search:focus-within {
+  box-shadow: var(--focus);
+}
+.nv-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  outline: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text);
+}
+.nv-search input::placeholder {
+  color: var(--faint);
+}
+.nv-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.nv-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 36px;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: 14px;
+  color: var(--text);
+}
+.nv-item svg {
+  flex: none;
+  color: var(--muted);
+}
+.nv-item:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.nv-item.on {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+  box-shadow: inset 3px 0 0 var(--accent-ink);
+}
+.nv-item.on svg {
+  color: var(--accent-ink);
+}
+.nv-item:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+}
+.nv-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nv-none {
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.af-divider {
+  border-radius: 3px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.af-divider:hover,
+.af-divider:focus-visible {
+  outline: none;
+  background: var(--border-strong);
+}
+.af-work {
+  overflow: auto;
+}
+/* Pages without a PageHead yet (Admin Masters, PR 2 of #972) get the body padding. */
+.af-work > :not(.page-head) {
+  padding: 16px;
+}
+.drawer-scrim {
+  display: none;
+}
+
+/* Primary buttons in the Workbench style (#972, decision 3): pale tint + ink (light), solid accent + white (dark). */
+.bam-admin
+  .ant-btn.ant-btn-primary:not(.ant-btn-dangerous):not(.ant-btn-background-ghost):not(:disabled) {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--border-strong);
+  box-shadow: none;
+}
+.bam-admin[data-theme="dark"] .ant-btn.ant-btn-primary:not(.ant-btn-dangerous):not(:disabled) {
+  border-color: var(--accent);
+}
+.bam-admin .ant-btn.ant-btn-primary:not(.ant-btn-dangerous):not(:disabled):hover {
+  filter: brightness(0.96);
+}
+
+@media (max-width: 860px) {
+  .af-body {
+    grid-template-columns: minmax(0, 1fr) !important;
+    padding: 8px;
+  }
+  /* .af-body raises these over .bam-admin .shell-pane { display: flex } */
+  .af-body .af-nav,
+  .af-body .af-divider {
+    display: none;
+  }
+  .af-burger {
+    display: inline-grid !important;
+  }
+  .af-body[data-drawer] .af-nav {
+    display: flex;
+    position: fixed;
+    z-index: 70;
+    top: 64px;
+    left: 8px;
+    bottom: 8px;
+    width: min(300px, calc(100vw - 16px));
+  }
+  .af-body[data-drawer] .drawer-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 65;
+    background: rgb(8 15 28 / 0.35);
+  }
+}
+@media (max-width: 640px) {
+  /* Phone widths: the switch and the icons take a second row instead of widening the page. */
+  .af-top {
+    flex-wrap: wrap;
+    row-gap: 8px;
+    padding: 8px 12px;
+  }
+  .af-brand img {
+    height: 32px;
+  }
+  .af-right {
+    flex: 1 1 100%;
+    gap: 6px;
+  }
+  .af-right .env-glass {
+    margin-right: auto;
+  }
+  .env-glass .eg-opt {
+    padding: 0 10px;
+  }
+  .af-body[data-drawer] .af-nav {
+    top: 8px;
+  }
 }

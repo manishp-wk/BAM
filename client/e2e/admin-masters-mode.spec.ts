@@ -75,6 +75,8 @@ test("mui_8_t06 toggle round-trip: Admin -> Admin Masters -> Admin, same session
   page,
   baseURL,
 }) => {
+  // The first visit compiles the masters grid route under next dev: on a busy machine that alone can pass 60 s.
+  test.setTimeout(180_000);
   await signInAs(page, "sbam-admin", baseURL!);
   await fakeApi(page);
   await page.goto("/admin/projects");
@@ -121,11 +123,11 @@ test("mui_8_t06 the list: archived filter, search, empty and error states", asyn
   await signInAs(page, "sbam-admin", baseURL!);
   await fakeApi(page);
   await page.goto("/admin/masters");
-  await slow(page.getByRole("listitem")).toHaveCount(2);
+  await slow(page.getByRole("list", { name: "Projects" }).getByRole("listitem")).toHaveCount(2);
   await page.getByLabel("Show archived").check();
-  await slow(page.getByRole("listitem")).toHaveCount(3);
+  await slow(page.getByRole("list", { name: "Projects" }).getByRole("listitem")).toHaveCount(3);
   await page.getByLabel("Search projects").fill("project 3");
-  await slow(page.getByRole("listitem")).toHaveCount(1);
+  await slow(page.getByRole("list", { name: "Projects" }).getByRole("listitem")).toHaveCount(1);
   await page.getByLabel("Search projects").fill("zzz");
   await slow(page.getByText("No projects match your search.")).toBeVisible();
   await shot(page, "05-list-no-match");
@@ -150,6 +152,8 @@ test("mui_8_t06 a project's masters: non-UUID and cross-tenant ids are not-found
   page,
   baseURL,
 }) => {
+  // The first visit compiles the masters grid route under next dev: on a busy machine that alone can pass 60 s.
+  test.setTimeout(180_000);
   await signInAs(page, "sbam-admin", baseURL!);
   const seen = await fakeApi(page);
   await page.goto("/admin/masters/projects/not-a-uuid");
