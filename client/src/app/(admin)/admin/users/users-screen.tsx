@@ -22,6 +22,7 @@ import {
 import dayjs from "dayjs";
 import { useMemo, useState } from "react";
 
+import { PageHead } from "@/components/shell/page-head";
 import {
   ApiErrorState,
   CountBadge,
@@ -31,7 +32,8 @@ import {
   head,
   LoadingState,
   Meta,
-  MUTED,
+  StatusPill,
+  type Tone,
 } from "@/components/ui-kit";
 import type { TenantUser, UserStatus } from "@/contracts";
 import type { ApiError } from "@/providers/data-provider";
@@ -56,10 +58,10 @@ const TABS: { key: Tab; label: string }[] = [
   { key: "INVITED", label: "Invited" },
   { key: "DEACTIVATED", label: "Deactivated" },
 ];
-const STATUS_COLOR: Record<UserStatus, string> = {
-  ACTIVE: "green",
-  INVITED: "gold",
-  DEACTIVATED: "default",
+const STATUS_TONE: Record<UserStatus, Tone> = {
+  ACTIVE: "ok",
+  INVITED: "warn",
+  DEACTIVATED: "muted",
 };
 
 type Action = { kind: "roles" | "active"; user: TenantUser };
@@ -221,9 +223,9 @@ export function UsersScreen() {
               key: "status",
               width: 140,
               render: (_, u) => (
-                <Tag color={STATUS_COLOR[u.status]} data-status={u.status}>
+                <StatusPill tone={STATUS_TONE[u.status]} status={u.status}>
                   {u.status.charAt(0) + u.status.slice(1).toLowerCase()}
-                </Tag>
+                </StatusPill>
               ),
             },
             {
@@ -302,18 +304,12 @@ export function UsersScreen() {
     );
 
   return (
-    <div>
-      <Flex justify="space-between" align="flex-start" wrap gap={12} style={{ marginBottom: 20 }}>
-        <div>
-          <Typography.Title level={1} style={{ margin: 0, fontSize: 20, fontWeight: 600 }}>
-            Users &amp; Roles
-          </Typography.Title>
-          <Typography.Text style={{ color: MUTED }}>
-            Invite admins and FDEs to your tenant, change their roles, or deactivate them
-          </Typography.Text>
-        </div>
-        {inviteButton}
-      </Flex>
+    <PageHead
+      kicker="Admin"
+      title="Users & Roles"
+      hint="Invite admins and FDEs to your tenant, change their roles, or deactivate them"
+      footer={{ status: `${users.length} users`, action: inviteButton }}
+    >
       {body}
 
       {inviting && (
@@ -359,6 +355,6 @@ export function UsersScreen() {
           }}
         />
       )}
-    </div>
+    </PageHead>
   );
 }

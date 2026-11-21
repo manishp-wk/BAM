@@ -10,5 +10,11 @@ export { ErrorPanel, Forbidden, LOCKED_MESSAGE, type Problem } from "./error-pan
 export { HashChip } from "./hash-chip";
 export { NotificationBell } from "./notification-bell";
 export { NotificationCenter } from "./notification-center";
-export { PIPELINE_STATES, StatusBadge, WORKFLOW_STATES } from "./status-badge";
+export {
+  PIPELINE_STATES,
+  StatusBadge,
+  StatusPill,
+  WORKFLOW_STATES,
+  type Tone,
+} from "./status-badge";
 export { PIPELINE_STEPS, StepTimeline } from "./step-timeline";

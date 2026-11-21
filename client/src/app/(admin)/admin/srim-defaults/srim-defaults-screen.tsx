@@ -7,6 +7,7 @@ import { useCustomMutation, useOne } from "@refinedev/core";
 import { Alert, Button, Card, Flex, Form, Input, Popconfirm, Typography, message } from "antd";
 import { useEffect, useState } from "react";
 
+import { PageHead } from "@/components/shell/page-head";
 import { ApiErrorState, LoadingState } from "@/components/ui-kit";
 import type { SrimDefaultsView, SrimRuntimeDefaults } from "@/contracts";
 import { ifMatch, type ApiError } from "@/providers/data-provider";
@@ -78,68 +79,14 @@ export function SrimDefaultsScreen() {
   };
 
   return (
-    <Flex vertical gap={16} style={{ maxWidth: 760 }}>
-      {holder}
-      <Typography.Title level={3} style={{ margin: 0 }}>
-        SRIM runtime defaults
-      </Typography.Title>
-      <Typography.Paragraph type="secondary" style={{ margin: 0 }}>
-        {NOTE}
-      </Typography.Paragraph>
-      {view.is_default && (
-        <Alert type="info" showIcon message={DEFAULTS_MESSAGE} description={DEFAULTS_HELP} />
-      )}
-      {saveError?.statusCode === 412 && (
-        <Alert
-          type="info"
-          showIcon
-          message={STALE_MESSAGE}
-          description="Reload to see the current values, then make your change again."
-          action={
-            <Button
-              size="small"
-              type="primary"
-              onClick={() => {
-                setSaveError(null);
-                void query.refetch();
-              }}
-            >
-              Reload
-            </Button>
-          }
-        />
-      )}
-      {saveError && ![412, 422].includes(saveError.statusCode) && (
-        <ApiErrorState error={saveError} />
-      )}
-      <Form
-        form={form}
-        layout="vertical"
-        requiredMark={false}
-        initialValues={withFixedRouter(view.defaults)}
-        onFinish={(values) => void send("put", withFixedRouter(values))}
-      >
-        <Flex vertical gap={16}>
-          {BLOCKS.map((block) => (
-            <Card key={block} size="small" title={blockTitle(block)}>
-              {FIELDS.filter((f) => f.block === block).map((f) => (
-                <Form.Item
-                  key={f.name}
-                  name={[f.block, f.name]}
-                  label={f.label}
-                  extra={f.hint}
-                  rules={[
-                    { required: true, whitespace: true, message: `${f.label} is required` },
-                    { max: MAX_LEN, message: `At most ${MAX_LEN} characters` },
-                  ]}
-                  normalize={(v: string) => v}
-                >
-                  <Input maxLength={MAX_LEN + 1} disabled={isFixed(f)} />
-                </Form.Item>
-              ))}
-            </Card>
-          ))}
-          <Flex gap={8} justify="flex-end">
+    <PageHead
+      kicker="Admin"
+      title="SRIM runtime defaults"
+      hint="Used by every manifest built from now on"
+      footer={{
+        status: view.is_default ? "No tenant values saved yet" : "Tenant values saved",
+        action: (
+          <>
             <Popconfirm
               title="Reset to the SBAM defaults?"
               description="Future manifests use the SBAM defaults again. Built manifests are not changed."
@@ -151,12 +98,74 @@ export function SrimDefaultsScreen() {
                 Reset to SBAM defaults
               </Button>
             </Popconfirm>
-            <Button type="primary" htmlType="submit" loading={mutation.isPending}>
+            <Button type="primary" onClick={() => form.submit()} loading={mutation.isPending}>
               Save
             </Button>
+          </>
+        ),
+      }}
+    >
+      <Flex vertical gap={16} style={{ maxWidth: 760 }}>
+        {holder}
+        <Typography.Paragraph type="secondary" style={{ margin: 0 }}>
+          {NOTE}
+        </Typography.Paragraph>
+        {view.is_default && (
+          <Alert type="info" showIcon message={DEFAULTS_MESSAGE} description={DEFAULTS_HELP} />
+        )}
+        {saveError?.statusCode === 412 && (
+          <Alert
+            type="info"
+            showIcon
+            message={STALE_MESSAGE}
+            description="Reload to see the current values, then make your change again."
+            action={
+              <Button
+                size="small"
+                type="primary"
+                onClick={() => {
+                  setSaveError(null);
+                  void query.refetch();
+                }}
+              >
+                Reload
+              </Button>
+            }
+          />
+        )}
+        {saveError && ![412, 422].includes(saveError.statusCode) && (
+          <ApiErrorState error={saveError} />
+        )}
+        <Form
+          form={form}
+          layout="vertical"
+          requiredMark={false}
+          initialValues={withFixedRouter(view.defaults)}
+          onFinish={(values) => void send("put", withFixedRouter(values))}
+        >
+          <Flex vertical gap={16}>
+            {BLOCKS.map((block) => (
+              <Card key={block} size="small" title={blockTitle(block)}>
+                {FIELDS.filter((f) => f.block === block).map((f) => (
+                  <Form.Item
+                    key={f.name}
+                    name={[f.block, f.name]}
+                    label={f.label}
+                    extra={f.hint}
+                    rules={[
+                      { required: true, whitespace: true, message: `${f.label} is required` },
+                      { max: MAX_LEN, message: `At most ${MAX_LEN} characters` },
+                    ]}
+                    normalize={(v: string) => v}
+                  >
+                    <Input maxLength={MAX_LEN + 1} disabled={isFixed(f)} />
+                  </Form.Item>
+                ))}
+              </Card>
+            ))}
           </Flex>
-        </Flex>
-      </Form>
-    </Flex>
+        </Form>
+      </Flex>
+    </PageHead>
   );
 }
