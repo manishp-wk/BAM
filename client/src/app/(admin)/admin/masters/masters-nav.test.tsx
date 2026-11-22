@@ -53,7 +53,9 @@ describe("Admin Masters NAVIGATE (#972 PR 2)", () => {
     expect(region()).toBeNull();
     fireEvent.click(info);
     expect(region()).not.toBeNull();
-    fireEvent.click(info);
+    fireEvent.click(info); // a second click keeps it open: a real click focuses first, then clicks
+    expect(region()).not.toBeNull();
+    fireEvent.keyDown(info, { key: "Escape" });
     expect(region()).toBeNull();
   });
 

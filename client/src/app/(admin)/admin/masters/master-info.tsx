@@ -55,7 +55,7 @@ export function MasterInfo({
         className="mi-btn"
         aria-label={`Information about ${name}`}
         aria-expanded={!!at}
-        onClick={() => (at ? setAt(null) : show())}
+        onClick={show} // a real click focuses first: toggling would close what focus just opened
       >
         i
       </button>
