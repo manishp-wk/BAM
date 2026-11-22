@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:70fa446fc70837e3664ab127407aa3a5ae4a4775906bdd6848438a6eea1d88d9
+// source-sha256:8abdf386c4a95c1465c718f6e4e2b16106dee5cba7658c775259c894ecb31656
 
 /**
  * Stable machine-readable error codes. Add new codes here; never rename or reuse one.
@@ -836,6 +836,7 @@ export interface SbamContracts {
   MasterDocumentPatch?: MasterDocumentPatch;
   MasterDocumentOut?: MasterDocumentOut;
   MasterDocumentList?: MasterDocumentList;
+  MasterFileParseResult?: MasterFileParseResult;
   MastersImportAccepted?: MastersImportAccepted;
   MastersScanStatus?: MastersScanStatus;
   OrganizationPayloadV03?: OrganizationPayloadV03;
@@ -4745,6 +4746,39 @@ export interface MasterDocumentOut {
  */
 export interface MasterDocumentList {
   items: MasterDocumentOut[];
+}
+/**
+ * `200` body of `POST /admin/masters/parse`.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "MasterFileParseResult".
+ */
+export interface MasterFileParseResult {
+  file_name: string;
+  file_format: "xlsx" | "csv" | "json";
+  sheets: ParsedSheet[];
+  warnings?: string[];
+}
+/**
+ * One sheet (an .xlsx tab, the CSV, or one JSON array): the first non-empty row is the
+ * header; `rows` maps each header to the cell text.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "ParsedSheet".
+ */
+export interface ParsedSheet {
+  name: string;
+  headers: string[];
+  /**
+   * @maxItems 50
+   */
+  rows: {
+    [k: string]: string | undefined;
+  }[];
+  /**
+   * Data rows in the sheet, not only `rows`
+   */
+  row_count: number;
 }
 /**
  * `202 Accepted` body of the two masters upload routes when the client asked to respond
