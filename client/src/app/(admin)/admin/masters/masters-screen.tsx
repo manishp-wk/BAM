@@ -1,56 +1,41 @@
 "use client";
 
-// Layout follows the UI team's admin masters reference (docs/reference/ui/README.md, admin-masters/): one tab
-// per workbook sheet, the frozen BAM 0.2 columns with their row-3 descriptions, Filetype read-only.
+// One master per route segment (#972 PR 2): NAVIGATE holds the Masters tree, the workspace this master's grid.
 
 import { DownloadOutlined, FileExcelOutlined, UploadOutlined } from "@ant-design/icons";
 import { useCustom, useInvalidate } from "@refinedev/core";
-import { Alert, App, Button, Flex, Table, Tabs, Typography } from "antd";
-import { useState, type ReactNode } from "react";
+import { App, Button } from "antd";
+import { useState } from "react";
 
-import { ApiErrorState, LoadingState, MUTED } from "@/components/ui-kit";
-import type { MasterType, MasterTypes, ReadmeTab } from "@/contracts";
+import { PageHead } from "@/components/shell/page-head";
+import { ShellNav } from "@/components/shell/nav-slot";
+import { ApiErrorState, EmptyState, LoadingState } from "@/components/ui-kit";
+import type { MasterType, MasterTypes } from "@/contracts";
 import type { ApiError } from "@/providers/data-provider";
 
 import { DocumentsPanel } from "./documents-panel";
-import { FiletypeTable } from "./filetype-table";
+import { ImportWizard } from "./import-wizard";
 import { MasterGridPanel } from "./master-grid-panel";
+import { MastersNav } from "./masters-nav";
 import { RulesEngine } from "./rules-engine";
 import { ToolFactory } from "./tool-factory";
-import { ImportWizard } from "./import-wizard";
-import { download, entriesResource, LAYOUT_URL, SCREEN_TYPES } from "./masters-api";
+import {
+  download,
+  entriesResource,
+  LAYOUT_URL,
+  MASTERS,
+  SCREEN_TYPES,
+  type MasterSlug,
+} from "./masters-api";
 
-function Readme({ readme }: { readme: ReadmeTab }) {
-  const rows = readme.rows.map((cells, i) => ({ key: i, cells }));
-  return (
-    <>
-      <Alert
-        type="info"
-        showIcon
-        style={{ margin: "16px 0" }}
-        message="Structure accepted · BAM 0.2 columns are frozen. Row content remains Proposed or Illustrative."
-      />
-      <Typography.Title level={2} style={{ fontSize: 16 }}>
-        {readme.title}
-      </Typography.Title>
-      <Table
-        size="small"
-        showHeader={false}
-        pagination={false}
-        dataSource={rows}
-        columns={[0, 1, 2, 3].map((i) => ({
-          key: i,
-          render: (_: unknown, r: (typeof rows)[number]) => r.cells?.[i] ?? "",
-        }))}
-      />
-    </>
-  );
-}
+const HINT = (verb: string) => `✎ ${verb} to edit · Ctrl+Enter to save · Esc to cancel`;
 
 export function MastersScreen({
+  master,
   projectId,
   projectName,
 }: {
+  master: MasterSlug;
   projectId?: string;
   projectName?: string;
 }) {
@@ -60,15 +45,21 @@ export function MastersScreen({
   const [importing, setImporting] = useState(false);
   const invalidate = useInvalidate();
   const { result, query } = useCustom<MasterTypes, ApiError>({ url: LAYOUT_URL, method: "get" });
-  const layout = result.data;
+  const layout = result.data?.types ? result.data : undefined;
+  const base = projectId ? `/admin/masters/projects/${projectId}` : "/admin/masters/tenant";
+  const infoOf = (t: MasterType) => layout?.types.find((i) => i.master_type === t);
 
   const fetchFile = async (kind: "export" | "template") => {
     setBusy(kind);
     setDownloadError(null);
     try {
+      // Export on a project page exports that project (the server takes project_id, router.py:133).
+      const path =
+        kind === "export" && projectId
+          ? `admin/masters/export?project_id=${projectId}`
+          : `admin/masters/${kind}`;
       const fallback = kind === "export" ? "BAM_masters.xlsx" : "BAM_masters_template.xlsx";
-      const name = await download(`admin/masters/${kind}`, fallback);
-      message.success(`Downloaded ${name}`);
+      message.success(`Downloaded ${await download(path, fallback)}`);
     } catch (e) {
       setDownloadError(e as ApiError);
     } finally {
@@ -76,97 +67,88 @@ export function MastersScreen({
     }
   };
 
+  const missing = <EmptyState message={`${MASTERS[master]} is not set up for this tenant.`} />;
+  const org = infoOf("ORGANIZATION");
+  const rules = infoOf("RULES");
+  const skills = infoOf("SKILLS");
+  const tools = infoOf("TOOLING");
+  const agents = infoOf("AGENTS");
   let body;
-  if (query.isLoading) body = <LoadingState />;
-  else if (query.isError || !layout?.types)
+  if (master === "documents") body = <DocumentsPanel />;
+  else if (query.isLoading) body = <LoadingState />;
+  else if (!layout)
     body = (
       <ApiErrorState error={query.error ?? { statusCode: 500 }} onRetry={() => query.refetch()} />
     );
-  else {
-    const infoOf = (t: MasterType) => layout.types.find((i) => i.master_type === t);
-    const [org, rules, skills, tools, agents] = (
-      ["ORGANIZATION", "RULES", "SKILLS", "TOOLING", "AGENTS"] as const
-    ).map(infoOf);
-    const tab = (key: string, label: string, children: ReactNode) => ({ key, label, children });
-    body = (
-      <Tabs
-        destroyOnHidden
-        items={[
-          tab("README", "README", <Readme readme={layout.readme} />),
-          ...(org
-            ? [tab(org.master_type, org.tab, <MasterGridPanel info={org} projectId={projectId} />)]
-            : []),
-          ...(rules
-            ? [
-                tab(
-                  rules.master_type,
-                  rules.tab,
-                  <RulesEngine info={rules} projectId={projectId} />,
-                ),
-              ]
-            : []),
-          ...(skills
-            ? [
-                tab(
-                  skills.master_type,
-                  skills.tab,
-                  <MasterGridPanel info={skills} projectId={projectId} singleClick duplicate />,
-                ),
-              ]
-            : []),
-          ...(tools || agents
-            ? [
-                tab(
-                  "TOOLS",
-                  "Tool Factory",
-                  <ToolFactory tools={tools} agents={agents} projectId={projectId} />,
-                ),
-              ]
-            : []),
-          tab("DOCUMENTS", "Documents", <DocumentsPanel />),
-          tab("FILETYPE", "Filetype", <FiletypeTable />),
-        ]}
-      />
+  else if (master === "organization")
+    body = org ? <MasterGridPanel info={org} projectId={projectId} /> : missing;
+  else if (master === "rules")
+    body = rules ? <RulesEngine info={rules} projectId={projectId} /> : missing;
+  else if (master === "skills")
+    body = skills ? (
+      <MasterGridPanel info={skills} projectId={projectId} singleClick duplicate />
+    ) : (
+      missing
     );
-  }
+  else
+    body =
+      tools || agents ? (
+        <ToolFactory tools={tools} agents={agents} projectId={projectId} />
+      ) : (
+        missing
+      );
 
+  const fixed = { organization: org, rules, skills, tools, documents: undefined }[master]?.columns
+    .length;
   return (
-    <div>
-      <Flex justify="space-between" align="flex-start" wrap gap={12} style={{ marginBottom: 20 }}>
-        <div>
-          <Typography.Title level={1} style={{ margin: 0, fontSize: 20, fontWeight: 600 }}>
-            {projectName ? `${projectName}: Masters` : "Masters"}
-          </Typography.Title>
-          <Typography.Text style={{ color: MUTED }}>
-            The tenant&apos;s Masters 0.3: one tab per workbook sheet, columns frozen
-          </Typography.Text>
-        </div>
-        <Flex gap={8} wrap>
-          <Button
-            icon={<FileExcelOutlined />}
-            loading={busy === "template"}
-            onClick={() => fetchFile("template")}
-          >
-            Download template
-          </Button>
-          <Button
-            icon={<DownloadOutlined />}
-            loading={busy === "export"}
-            onClick={() => fetchFile("export")}
-          >
-            Export
-          </Button>
-          <Button type="primary" icon={<UploadOutlined />} onClick={() => setImporting(true)}>
-            Import workbook
-          </Button>
-        </Flex>
-      </Flex>
-      {downloadError && (
-        <div style={{ marginBottom: 16 }}>
-          <ApiErrorState error={downloadError} onRetry={() => setDownloadError(null)} />
-        </div>
-      )}
-      {body}
+    <>
+      <ShellNav>
+        <MastersNav
+          base={base}
+          master={master}
+          projectId={projectId}
+          projectName={projectName}
+          layout={layout}
+        />
+      </ShellNav>
+      <PageHead
+        kicker="Admin Masters"
+        title={MASTERS[master]}
+        hint={
+          master === "documents"
+            ? "Uploads are scanned, parsed and routed to a master"
+            : HINT(master === "skills" ? "Click" : "Double-click")
+        }
+        actions={
+          <div className="ph-actions">
+            {fixed !== undefined && <span className="ms-fixed">{fixed} fixed columns</span>}
+            <Button
+              icon={<FileExcelOutlined />}
+              loading={busy === "template"}
+              onClick={() => fetchFile("template")}
+            >
+              Download template
+            </Button>
+            <Button
+              icon={<DownloadOutlined />}
+              loading={busy === "export"}
+              onClick={() => fetchFile("export")}
+            >
+              Export
+            </Button>
+            <Button icon={<UploadOutlined />} onClick={() => setImporting(true)}>
+              Import workbook
+            </Button>
+          </div>
+        }
+      >
+        {downloadError && (
+          <div style={{ marginBottom: 16 }}>
+            <ApiErrorState error={downloadError} onRetry={() => setDownloadError(null)} />
+          </div>
+        )}
+        {body}
+      </PageHead>
       {importing && (
         <ImportWizard
           projectId={projectId}
@@ -181,6 +163,6 @@ export function MastersScreen({
           }}
         />
       )}
-    </div>
+    </>
   );
 }

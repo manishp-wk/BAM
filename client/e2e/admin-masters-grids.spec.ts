@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
+import { openTab } from "./admin-masters-fake";
 
 // MUI-4 (#783): the approved masters as AG Grid screens on the BAM API. Like admin-masters.spec.ts, the API is
 // faked at the proxy (`/api/proxy/api/v1/**`) on the default `next dev` project. The fake keeps real versions and
@@ -181,18 +182,6 @@ async function fakeMasters(page: Page, opts: { error?: boolean } = {}) {
   return { rows, log };
 }
 
-// A narrow screen clips or folds the tabs that don't fit: focus + Enter works for any of them.
-const pickTab = async (page: Page, name: string) => {
-  const tab = page.getByRole("tab", { name, exact: true });
-  await tab.focus();
-  await page.keyboard.press("Enter");
-};
-// The grid is a lazy chunk: the first `next dev` compile can take a while.
-const openTab = async (page: Page, name: string) => {
-  await pickTab(page, name);
-  await expect(page.locator(".ag-root").first()).toBeVisible({ timeout: 30_000 });
-  return page.getByRole("tabpanel");
-};
 const cell = (page: Page, id: string, colId: string): Locator =>
   page.locator(`.ag-row[row-id$="${id}"] [col-id="${colId}"]`).first();
 const rowOf = (rows: Row[], stable: string) => rows.find((r) => r.stable_id === stable)!;
@@ -208,15 +197,11 @@ test("mui4_t13 each master renders as an AG Grid with its columns, chips and lin
 }) => {
   const { rows } = await fakeMasters(page);
   await page.goto("/admin/masters/tenant");
-  await expect(page.getByRole("tab")).toHaveText([
-    "README",
-    "Organizations",
-    "Rules",
-    "Skills",
-    "Tool Factory",
-    "Documents",
-    "Filetype",
-  ]);
+  // The NAVIGATE Masters tree replaced the tabs (#972 PR 2).
+  await expect(page.locator("#masters-branches > li > .mt-branch .mt-label")).toHaveText(
+    ["Organisations", "Skills", "Tool Factory", "Documents"],
+    { timeout: 45_000 },
+  ); // the first visit compiles the route under next dev
   await openTab(page, "Organizations");
   await expect(page.locator(".ag-header-cell-text", { hasText: "Company / Type" })).toBeVisible();
   await expect(cell(page, rowId(rows, "ORG-1"), "company_type")).toHaveText("Acme Corp");
@@ -332,7 +317,7 @@ test("mui4_t21 search with facets, Add N blank rows and the footer hint", async 
 test("mui4_t22 the grid shows the problem+json detail when the list fails", async ({ page }) => {
   await fakeMasters(page, { error: true });
   await page.goto("/admin/masters/tenant");
-  await pickTab(page, "Skills");
+  await openTab(page, "Skills", false);
   // the list query retries three times before it gives up
   await expect(page.getByText(/The database is down/)).toBeVisible({ timeout: 20_000 });
 });
@@ -350,7 +335,7 @@ for (const width of [320, 390]) {
         return [...document.querySelectorAll("body *")]
           .filter((e) => {
             if (e.getBoundingClientRect().right <= w + 1) return false;
-            // clipped by a scroll container (the tab bar, the grid): not page overflow
+            // clipped by a scroll container (the grid): not page overflow
             for (let a = e.parentElement; a; a = a.parentElement)
               if (getComputedStyle(a).overflowX !== "visible") return false;
             return true;

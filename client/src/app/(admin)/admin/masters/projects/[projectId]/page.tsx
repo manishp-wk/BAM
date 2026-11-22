@@ -1,12 +1,8 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 import { isUuid } from "@/lib/roles";
 
-import { ProjectMasters } from "../../project-masters";
-
-export const metadata = { title: "Project masters" };
-
-// Admin-only: (admin)/layout.tsx renders Forbidden for non-admins before this page (or its requests) runs.
+// Organisations is the default master, as in the approved UI (#972).
 export default async function ProjectMastersPage({
   params,
 }: {
@@ -14,5 +10,5 @@ export default async function ProjectMastersPage({
 }) {
   const { projectId } = await params;
   if (!isUuid(projectId)) notFound();
-  return <ProjectMasters projectId={projectId} />;
+  redirect(`/admin/masters/projects/${projectId}/organization`);
 }

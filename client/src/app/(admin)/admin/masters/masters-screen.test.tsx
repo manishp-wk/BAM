@@ -1,57 +1,46 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { fakeApi, problem, renderWithRefine } from "../projects/test-harness";
 import { emptyMessage } from "./masters-api";
 import { MastersScreen } from "./masters-screen";
-import { entry, filetype, LAYOUT } from "./test-fixtures";
+import { entry, LAYOUT } from "./test-fixtures";
 
 const routes = (over: Record<string, unknown> = {}) => ({
   "GET /admin/master-types": { body: LAYOUT },
   "GET /admin/masters/ORGANIZATION": { body: { items: [] } },
   "GET /admin/masters/RULES": { body: { items: [entry()] } },
-  "GET /admin/filetypes": {
-    body: [filetype(1, 1, false), filetype(2, 1, true), filetype(3, 2, false)],
-  },
   ...over,
 });
-
-const openTab = async (name: string) => fireEvent.click(await screen.findByRole("tab", { name }));
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Admin Masters screen (E3.10)", () => {
-  test("tabs: README, Organization, Rules, Skills, Tool Factory, Documents and Filetype", async () => {
+  test("mui_9_t12 one master per page: no tabs, and the workbook buttons are in the header", async () => {
     fakeApi(routes());
-    renderWithRefine(<MastersScreen />);
-    await screen.findByText(LAYOUT.readme.title);
-    const tabs = screen.getAllByRole("tab").map((t) => t.textContent);
-    expect(tabs).toEqual([
-      "README",
-      "Organization",
-      "Rules",
-      "Skills",
-      "Tool Factory",
-      "Documents",
-      "Filetype",
-    ]);
-    expect(screen.getByText("1. STRUCTURE")).toBeDefined();
+    renderWithRefine(<MastersScreen master="organization" />);
+    expect(await screen.findByText(emptyMessage("Organization"))).toBeDefined();
+    expect(screen.queryAllByRole("tab")).toEqual([]);
+    expect(screen.queryByText(LAYOUT.readme.title)).toBeNull();
+    const head = screen.getByRole("heading", { level: 1 });
+    expect(head.textContent).toBe("Admin MastersOrganisations");
+    for (const name of [/Download template/, /Export/, /Import workbook/])
+      expect(screen.getByRole("button", { name })).toBeDefined();
+    expect(screen.getByText("1 fixed columns")).toBeDefined();
   });
 
-  test("e3_10_t03 the Rules tab is the Rules Engine: workflow map, filters and the row count", async () => {
+  test("e3_10_t03 the Rules page is the Rules Engine: workflow map, filters and the row count", async () => {
     fakeApi(routes({ "GET /admin/masters/SKILLS": { body: { items: [] } } }));
-    renderWithRefine(<MastersScreen />);
-    await openTab("Rules");
+    renderWithRefine(<MastersScreen master="rules" />);
     expect(await screen.findByRole("group", { name: "Workflow map" })).toBeDefined();
     expect(screen.getAllByLabelText("Filter by Category").length).toBeGreaterThan(0);
     expect(screen.getAllByLabelText("Filter by Status").length).toBeGreaterThan(0);
     expect(await screen.findByText("1 of 1 rows")).toBeDefined();
   });
 
-  test("a tab with no entries shows its empty state", async () => {
+  test("a master with no entries shows its empty state", async () => {
     fakeApi(routes());
-    renderWithRefine(<MastersScreen />);
-    await openTab("Organization");
+    renderWithRefine(<MastersScreen master="organization" />);
     expect(await screen.findByText(emptyMessage("Organization"))).toBeDefined();
   });
 
@@ -62,8 +51,7 @@ describe("Admin Masters screen (E3.10)", () => {
       row_label: "Rule #3",
     });
     fakeApi(routes({ "GET /admin/masters/RULES": { body: { items: [entry(), other] } } }));
-    renderWithRefine(<MastersScreen />);
-    await openTab("Rules");
+    renderWithRefine(<MastersScreen master="rules" />);
     fireEvent.change(
       (await screen.findAllByLabelText("Search Rules")).find((e) => e.tagName === "INPUT")!,
       {
@@ -73,26 +61,11 @@ describe("Admin Masters screen (E3.10)", () => {
     expect(await screen.findByText("1 of 2 rows")).toBeDefined();
   }, 30_000);
 
-  test("e3_10_t06 Filetype is read-only with MVP loader and default route", async () => {
-    fakeApi(routes());
-    renderWithRefine(<MastersScreen />);
-    await openTab("Filetype");
-    const panel = await screen.findByRole("tabpanel");
-    expect(await within(panel).findByText("Filetype #1")).toBeDefined();
-    expect(within(panel).getByText("pdf-text")).toBeDefined(); // MVP loader
-    expect(within(panel).getAllByText("knowledge").length).toBe(3); // default route
-    expect(within(panel).getByText(/Read-only/)).toBeDefined();
-    expect(within(panel).queryByRole("button", { name: /add|edit|new|save|delete/i })).toBeNull();
-    fireEvent.click(within(panel).getByText("Tier 2 (1)"));
-    await waitFor(() => expect(within(panel).queryByText("Filetype #1")).toBeNull());
-    expect(within(panel).getByText("Filetype #3")).toBeDefined();
-  });
-
   test("layout error shows the problem detail with a retry", async () => {
     fakeApi(
       routes({ "GET /admin/master-types": problem(503, "UNAVAILABLE", "Try again shortly") }),
     );
-    renderWithRefine(<MastersScreen />);
+    renderWithRefine(<MastersScreen master="organization" />);
     expect(await screen.findByText("Try again shortly")).toBeDefined();
     expect(screen.getByRole("button", { name: "Retry" })).toBeDefined();
   });
@@ -113,16 +86,26 @@ describe("Export and template downloads (E3.4 hand-off)", () => {
 
   test("Export downloads the workbook through the proxy", async () => {
     const { calls } = fakeApi(routes({ "GET /admin/masters/export": { body: {} } }));
-    renderWithRefine(<MastersScreen />);
+    renderWithRefine(<MastersScreen master="organization" />);
     fireEvent.click(await screen.findByRole("button", { name: /Export/ }));
     expect(await screen.findByText("Downloaded BAM_masters.xlsx")).toBeDefined();
     expect(calls.some((c) => c.path === "/admin/masters/export")).toBe(true);
     expect(clicked).toEqual(["BAM_masters.xlsx"]);
   });
 
+  test("mui_9_t12 Export on a project page sends its project_id", async () => {
+    const { calls } = fakeApi(routes({ "GET /admin/masters/export": { body: {} } }));
+    const id = "0190f3a2-7b1c-7d4e-8f00-00000000000a";
+    renderWithRefine(<MastersScreen master="organization" projectId={id} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Export/ }));
+    expect(await screen.findByText("Downloaded BAM_masters.xlsx")).toBeDefined();
+    const call = calls.find((c) => c.path.startsWith("/admin/masters/export"))!;
+    expect(new URL(call.path, "http://x").searchParams.get("project_id")).toBe(id);
+  });
+
   test("Download template fetches the empty template", async () => {
     fakeApi(routes({ "GET /admin/masters/template": { body: {} } }));
-    renderWithRefine(<MastersScreen />);
+    renderWithRefine(<MastersScreen master="organization" />);
     fireEvent.click(await screen.findByRole("button", { name: /Download template/ }));
     expect(await screen.findByText("Downloaded BAM_masters_template.xlsx")).toBeDefined();
   });
@@ -132,7 +115,7 @@ describe("Export and template downloads (E3.4 hand-off)", () => {
     const tooLong = problem(422, "VALIDATION_ERROR", "Shorten Rule #2, then export again.");
     (tooLong.body as Record<string, unknown>).errors = [{ path: "Rules!row4:col12", message }];
     fakeApi(routes({ "GET /admin/masters/export": tooLong }));
-    renderWithRefine(<MastersScreen />);
+    renderWithRefine(<MastersScreen master="organization" />);
     fireEvent.click(await screen.findByRole("button", { name: /Export/ }));
     expect(await screen.findByText(`Rules!row4:col12: ${message}`)).toBeDefined();
     expect(clicked).toEqual([]);

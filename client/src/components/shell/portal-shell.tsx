@@ -20,6 +20,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -34,6 +35,7 @@ import { setAdminTheme, useAdminTheme } from "./admin-theme";
 import logoDark from "./assets/bullm-logo-dark.png";
 import logoLight from "./assets/bullm-logo-light.png";
 import { ModeToggle } from "./mode-toggle";
+import { NavSlot } from "./nav-slot";
 import { activeHref, adminMode, MASTERS_NAV, type NavItem } from "./nav";
 import "./bullm-tokens.css";
 import "./portal-shell.css";
@@ -219,6 +221,23 @@ function FdeShell({ portal, nav, canSwitch, user, children }: ShellProps) {
   );
 }
 
+/** The antd theme and the NAVIGATE slot (nav-slot.tsx) for the admin frame. */
+function AdminProviders({
+  theme,
+  navSlot,
+  children,
+}: {
+  theme: ThemeConfig;
+  navSlot: { slot: HTMLElement | null; fill: (on: boolean) => void };
+  children: ReactNode;
+}) {
+  return (
+    <ConfigProvider theme={theme}>
+      <NavSlot.Provider value={navSlot}>{children}</NavSlot.Provider>
+    </ConfigProvider>
+  );
+}
+
 /** The Workbench frame (#972): 56px top bar, then NAVIGATE and the workspace as rounded panes on --bg. */
 function AdminFrame({ nav: adminNav, canSwitch, user, font, children }: ShellProps) {
   const pathname = usePathname();
@@ -236,6 +255,9 @@ function AdminFrame({ nav: adminNav, canSwitch, user, font, children }: ShellPro
   const pane = dragged ?? stored;
   const phone = useSyncExternalStore(onPhoneChange, isPhone, () => false);
   const body = useRef<HTMLDivElement>(null);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [filled, fill] = useState(false);
+  const navSlot = useMemo(() => ({ slot, fill }), [slot]);
   const needle = query.trim().toLowerCase();
   const items = nav.filter((i) => i.label.toLowerCase().includes(needle));
   const root = mode === "masters" ? "Admin Masters" : "Admin";
@@ -269,7 +291,7 @@ function AdminFrame({ nav: adminNav, canSwitch, user, font, children }: ShellPro
   };
 
   return (
-    <ConfigProvider theme={adminTheme(dark, font)}>
+    <AdminProviders theme={adminTheme(dark, font)} navSlot={navSlot}>
       <div
         className="portal-shell bam-admin admin-frame"
         data-theme={theme}
@@ -329,7 +351,14 @@ function AdminFrame({ nav: adminNav, canSwitch, user, font, children }: ShellPro
               <h2>Navigate</h2>
             </div>
             {phone && <ModeToggle />}
-            <div className="nv-body">
+            {/* A page's own NAVIGATE content (ShellNav); a link in it closes the phone drawer like the list. */}
+            <div
+              ref={setSlot}
+              className="nv-body"
+              hidden={!filled}
+              onClick={(e) => (e.target as Element).closest("a") && setDrawer(false)}
+            />
+            <div className="nv-body" hidden={filled}>
               <div className="nv-card">
                 <span className="nv-card-title">{root} workspace</span>
                 <label className="nv-search">
@@ -394,7 +423,7 @@ function AdminFrame({ nav: adminNav, canSwitch, user, font, children }: ShellPro
           <div className="drawer-scrim" aria-hidden onClick={() => setDrawer(false)} />
         </div>
       </div>
-    </ConfigProvider>
+    </AdminProviders>
   );
 }
 

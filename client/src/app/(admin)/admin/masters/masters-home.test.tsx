@@ -28,7 +28,8 @@ const OLD = project({
   status: "ARCHIVED",
 });
 
-const names = () => screen.getAllByRole("listitem").map((li) => li.querySelector("a")!.textContent);
+const names = () =>
+  screen.getAllByRole("listitem").map((li) => li.querySelector(".mh-name")!.textContent);
 
 describe("Admin Masters project list (#869)", () => {
   test("test_mui_8_t03_rows_newest_first_search_archived_filter_and_the_tenant_card", async () => {
@@ -39,7 +40,7 @@ describe("Admin Masters project list (#869)", () => {
     expect(screen.getByRole("link", { name: /Tenant masters/ }).getAttribute("href")).toBe(
       "/admin/masters/tenant",
     );
-    expect(screen.getByRole("link", { name: "Alpha RFQ" }).getAttribute("href")).toBe(
+    expect(screen.getByRole("link", { name: /^Alpha RFQ/ }).getAttribute("href")).toBe(
       `/admin/masters/projects/${A.id}`,
     );
     expect(screen.getByText(/Zeta Corp · Updated/)).toBeTruthy();
@@ -84,14 +85,12 @@ describe("a project's masters page (#869)", () => {
       "GET /admin/masters/RULES": { body: { items: [entry()] } },
       "GET /admin/filetypes": { body: [filetype(1, 1, false)] },
     });
-    renderWithRefine(<MastersScreen projectId={A.id} projectName="Alpha RFQ" />);
-    fireEvent.click(await screen.findByRole("tab", { name: "Rules" }));
+    renderWithRefine(<MastersScreen master="rules" projectId={A.id} projectName="Alpha RFQ" />);
     await waitFor(() =>
       expect(calls.some((c) => c.path.startsWith("/admin/masters/RULES"))).toBe(true),
     );
     const list = calls.find((c) => c.path.startsWith("/admin/masters/RULES"))!;
     expect(new URL(list.path, "http://x").searchParams.get("project_id")).toBe(A.id);
-    expect(screen.getByText("Alpha RFQ: Masters")).toBeTruthy();
   });
 
   test("test_mui_8_t04_the_tenant_page_sends_no_project_id", async () => {
@@ -101,8 +100,7 @@ describe("a project's masters page (#869)", () => {
       "GET /admin/masters/RULES": { body: { items: [] } },
       "GET /admin/filetypes": { body: [] },
     });
-    renderWithRefine(<MastersScreen />);
-    fireEvent.click(await screen.findByRole("tab", { name: "Rules" }));
+    renderWithRefine(<MastersScreen master="rules" />);
     await waitFor(() =>
       expect(calls.some((c) => c.path.startsWith("/admin/masters/RULES"))).toBe(true),
     );

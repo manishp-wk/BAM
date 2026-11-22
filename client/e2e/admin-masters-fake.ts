@@ -169,12 +169,22 @@ export async function fakeMasters(page: Page, opts: { error?: boolean; rows?: Ro
 }
 
 /** The grid is a lazy chunk and a narrow screen folds the tabs: focus + Enter works for any tab. */
+// Each master is its own route segment (#972 PR 2); the helpers still take the old tab label.
+const SLUG: Record<string, string> = {
+  Organization: "organization",
+  Organizations: "organization",
+  Rules: "rules",
+  Skills: "skills",
+  "Tool Factory": "tools",
+  Documents: "documents",
+};
+/** Opens a master by its deep link on the current masters page; returns the workspace body. */
 export const openTab = async (page: Page, name: string, grid = true) => {
-  const tab = page.getByRole("tab", { name, exact: true });
-  await tab.focus();
-  await page.keyboard.press("Enter");
+  await page.waitForURL(/\/admin\/masters\/(tenant|projects\/[^/]+)\/\w+$/);
+  const base = page.url().replace(/\/\w+$/, "");
+  await page.goto(`${base}/${SLUG[name] ?? name}`);
   if (grid) await expect(page.locator(".ag-root").first()).toBeVisible({ timeout: 30_000 });
-  return page.getByRole("tabpanel");
+  return page.locator(".ph-body");
 };
 
 /** The elements that overflow the page (not clipped by a scroll container), named for the failure. */

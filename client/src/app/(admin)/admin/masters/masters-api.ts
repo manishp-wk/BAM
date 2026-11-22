@@ -175,3 +175,28 @@ export async function uploadDocument(file: File): Promise<MasterDocumentOut> {
   if (!res.ok) throw await toApiError(res);
   return (await res.json()) as MasterDocumentOut;
 }
+
+// --- Admin Masters navigation (#972 PR 2) ----------------------------------------------------
+
+/** Each master is a route segment under the project or tenant masters page; Rules nests under Organisations. */
+export const MASTERS = {
+  organization: "Organisations",
+  rules: "Rules Engine",
+  skills: "Skills",
+  tools: "Tool Factory",
+  documents: "Documents",
+} as const;
+export type MasterSlug = keyof typeof MASTERS;
+export const isMasterSlug = (s: string): s is MasterSlug => Object.hasOwn(MASTERS, s);
+
+/** The ⓘ summaries, from the approved Admin_Masters UI (App.tsx TIPS). */
+export const TIPS: Record<MasterSlug | "masters", string> = {
+  masters: "All master tables from the BuLLM source workbook.",
+  organization: "Business units, locations, customers, systems and certifications.",
+  rules: "Domain rules and their prompts, per skill in the workflow.",
+  skills:
+    "Workflow skills in ISATVON format: Instruction, Source data, Automation, Tech stack, Variables, Outcome, Next. Rules live inside Organisations.",
+  tools:
+    "Tool Factory: the tool registry - agents, assistants, MCPs, OSS, skills, APIs, frameworks and enterprise systems.",
+  documents: "Master documents: uploaded, scanned for malware, parsed and routed to a master.",
+};
