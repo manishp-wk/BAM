@@ -26,7 +26,7 @@
             },
             "type": "object"
           },
-          "maxItems": 50,
+          "maxItems": 5000,
           "title": "Rows",
           "type": "array"
         },
@@ -35,6 +35,12 @@
           "minimum": 0,
           "title": "Row Count",
           "type": "integer"
+        },
+        "truncated": {
+          "default": false,
+          "description": "`row_count` is more than `rows`: the sheet was not sent in full",
+          "title": "Truncated",
+          "type": "boolean"
         }
       },
       "required": [
