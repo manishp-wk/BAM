@@ -152,8 +152,10 @@ async function fakeMasters(page: Page, opts: { error?: boolean } = {}) {
     }
     if (id === "bulk") {
       const n = (req.postDataJSON() as { rows: unknown[] }).rows.length;
+      const created: string[] = [];
       for (let i = 0; i < n; i++) {
         const sid = `NEW-${rows.length + 1}`;
+        created.push(sid);
         rows.push(
           row(type, sid, {
             [LAYOUT.types.find((t) => t.master_type === type)!.columns[0]!.field]: sid,
@@ -162,7 +164,7 @@ async function fakeMasters(page: Page, opts: { error?: boolean } = {}) {
       }
       return json(route, {
         applied: true,
-        created: [],
+        created,
         errors: [],
         conflicts: [],
         skipped_exact: 0,
@@ -297,7 +299,9 @@ test("mui4_t18 Enter adds a line in the multiline editor and does not close it (
   expect(rowOf(rows, "SK-02").payload.instruction).toBe("line one\nline two");
 });
 
-test("mui4_t21 search with facets, Add N blank rows and the footer hint", async ({ page }) => {
+test("mui4_t21 mui_9_t15 search with facets; right-click Add 3 rows reveals them; the footer", async ({
+  page,
+}) => {
   const { rows } = await fakeMasters(page);
   await page.goto("/admin/masters/tenant");
   await openTab(page, "Organizations");
@@ -308,10 +312,63 @@ test("mui4_t21 search with facets, Add N blank rows and the footer hint", async 
   await page.locator(".ant-select-item-option", { hasText: "Pune" }).click();
   await page.keyboard.press("Escape"); // close the open list so it doesn't cover the toolbar
   await expect(page.getByText("1 of 2 rows")).toBeVisible();
-  await expect(page.getByText(/Ctrl\+Enter saves/)).toBeVisible();
-  await page.getByRole("button", { name: /Add 5 blank rows/ }).click();
-  await expect(page.getByText("Added 5 blank rows")).toBeVisible();
-  expect(rows.filter((r) => r.master_type === "ORGANIZATION")).toHaveLength(7);
+  await page.getByRole("combobox", { name: "Filter by Location" }).click();
+  await page.locator(".ant-select-item-option", { hasText: "Pune" }).click(); // clear the facet again
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByText("Column names match the workbook. Hover a header for its description."),
+  ).toBeVisible();
+  await expect(page.getByText("2 rows · saved to BAM")).toBeVisible();
+  await cell(page, rowId(rows, "ORG-1"), "location").click({ button: "right" });
+  const menu = page.getByRole("menu", { name: "Row ORG-1" });
+  await menu.getByLabel("Number of rows to add").fill("3");
+  await menu.getByRole("menuitem", { name: "Add 3 rows" }).click();
+  await expect(page.getByText("Added 3 blank rows")).toBeVisible();
+  expect(rows.filter((r) => r.master_type === "ORGANIZATION")).toHaveLength(5);
+  const last = rows.filter((r) => r.master_type === "ORGANIZATION").at(-1)!;
+  await expect(page.locator(`.ag-row[row-id$="${last.id}"]`).first()).toBeInViewport(); // revealed
+});
+
+test("mui_9_t21 the grid fills the pane (no fixed 560px) with the horizontal scrollbar on top", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await fakeMasters(page);
+  await page.goto("/admin/masters/tenant");
+  await openTab(page, "Organizations");
+  const grid = page.getByTestId("master-grid-ORGANIZATION");
+  const box = (await grid.boundingBox())!;
+  expect(box.height).toBeGreaterThan(600); // follows the viewport, not a fixed 560px
+  const scroll = (await grid.locator(".ag-body-horizontal-scroll").boundingBox())!;
+  const header = (await grid.locator(".ag-header").boundingBox())!;
+  expect(scroll.y).toBeLessThan(header.y); // above the header, so wide masters can be scrolled first
+});
+
+test("mui_9_t22 keyboard: Shift+F10 opens the row menu, arrows + Enter act, Esc closes; a header says it is fixed", async ({
+  page,
+}) => {
+  const { rows } = await fakeMasters(page);
+  await page.goto("/admin/masters/tenant");
+  await openTab(page, "Organizations");
+  await cell(page, rowId(rows, "ORG-1"), "location").click();
+  await page.keyboard.press("Shift+F10");
+  const menu = page.getByRole("menu", { name: "Row ORG-1" });
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await cell(page, rowId(rows, "ORG-1"), "location").click();
+  await page.keyboard.press("Shift+F10");
+  await expect(menu.getByRole("menuitem").first()).toBeFocused();
+  await page.keyboard.press("ArrowDown"); // Retire row (no Duplicate on Organisations)
+  await page.keyboard.press("ArrowDown"); // Open in editor
+  await expect(menu.getByRole("menuitem", { name: "Open in editor" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toBeVisible(); // the entry drawer
+  await page.keyboard.press("Escape");
+  await page.locator(".ag-header-cell", { hasText: "Location" }).click({ button: "right" });
+  await expect(page.getByRole("menu", { name: "Column" })).toHaveText(
+    "Fixed workbook column. Can't be deleted.",
+  );
 });
 
 test("mui4_t22 the grid shows the problem+json detail when the list fails", async ({ page }) => {

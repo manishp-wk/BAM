@@ -22,10 +22,16 @@ vi.mock("next/dynamic", () => ({
         onEdit: (e: MasterEntry, f: string, v: string) => void;
         onRetire: (e: MasterEntry) => void;
         onDuplicate?: (e: MasterEntry) => void;
+        onAddRows?: (n: number) => void;
+        onSelect?: (rows: MasterEntry[]) => void;
       };
     }) {
       return (
         <ul>
+          <li>
+            <button onClick={() => actions.onAddRows?.(3)}>add 3</button>
+            <button onClick={() => actions.onSelect?.(rows.slice(0, 2))}>select 2</button>
+          </li>
           {rows.map((r) => (
             <li key={r.id}>
               <span>{r.stable_id}</span>
@@ -137,20 +143,60 @@ describe("MUI-4 masters grid panel", () => {
     expect(header(post.init, "if-match")).toBe('"4"');
   });
 
-  test("mui4_t09 Add N blank rows is one bulk upsert with blank ids (server assigns them)", async () => {
+  test("mui_9_t15 the row menu's Add 3 rows is one bulk upsert of 3 blank rows with project_id", async () => {
     const { calls } = fakeApi({
       [LIST]: { body: { items: [S1] } },
-      "POST /admin/masters/SKILLS/bulk": { body: { applied: true, created: ["SK-02", "SK-03"] } },
+      "POST /admin/masters/SKILLS/bulk": {
+        body: {
+          master_type: "SKILLS",
+          mode: "upsert",
+          applied: true,
+          created: ["SK-02", "SK-03", "SK-04"],
+          skipped_exact: 0,
+          conflicts: [],
+          errors: [],
+        },
+      },
     });
     renderWithRefine(<MasterGridPanel info={SKILLS} projectId="p1" />);
-    const n = await screen.findByLabelText("Number of rows to add");
-    fireEvent.change(n, { target: { value: "2" } });
-    fireEvent.click(screen.getByRole("button", { name: /Add 2 blank rows/ }));
-    expect(await screen.findByText("Added 2 blank rows")).toBeDefined();
-    const post = calls.find((c) => c.method === "POST")!;
-    expect(post.path).toContain("bulk?project_id=p1");
-    expect(json(post.init)).toEqual({ mode: "upsert", rows: [{ skill_id: "" }, { skill_id: "" }] });
+    fireEvent.click(await screen.findByText("add 3"));
+    expect(await screen.findByText("Added 3 blank rows")).toBeDefined();
+    const posts = calls.filter((c) => c.method === "POST");
+    expect(posts).toHaveLength(1);
+    expect(posts[0]!.path).toBe("/admin/masters/SKILLS/bulk?project_id=p1");
+    expect(json(posts[0]!.init)).toEqual({
+      mode: "upsert",
+      rows: [{ skill_id: "" }, { skill_id: "" }, { skill_id: "" }],
+    });
   });
+
+  test("mui_9_t16 Retire selected (2) confirms, retires each with If-Match, and reports a 412 without overwriting", async () => {
+    const S2 = entry({
+      id: "0190f3a2-7b1c-7d4e-8f00-00000000e002",
+      master_type: "SKILLS",
+      stable_id: "SK-02",
+      row_label: "Skills #2",
+      payload: { skill_id: "SK-02", skill: "Quote" },
+    });
+    const { calls } = fakeApi({
+      [LIST]: { body: { items: [S1, S2] } },
+      [ONE]: { body: S1, etag: '"1"' },
+      [`GET /admin/masters/SKILLS/${S2.id}`]: { body: S2, etag: '"1"' },
+      [RETIRE]: { body: { ...S1, status: "RETIRED" } },
+      [`POST /admin/masters/SKILLS/${S2.id}/retire`]: problem(412, "PRECONDITION_FAILED", "Stale"),
+    });
+    renderWithRefine(<MasterGridPanel info={SKILLS} />);
+    fireEvent.click(await screen.findByText("select 2"));
+    fireEvent.click(await screen.findByRole("button", { name: "Retire selected (2)" }));
+    expect((await screen.findAllByText("Retire 2 rows?")).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Retire" }));
+    expect(
+      await screen.findByText("Retired 1 of 2. Not retired: SK-02 (changed by someone else)"),
+    ).toBeDefined();
+    const retires = calls.filter((c) => c.method === "POST" && c.path.endsWith("/retire"));
+    expect(retires).toHaveLength(2); // one each; the stale one is not retried
+    for (const r of retires) expect(header(r.init, "if-match")).toBe('"1"');
+  }, 15_000);
 
   test("mui4_t10 duplicate copies the row with a blank id so the server assigns the next", async () => {
     const { calls } = fakeApi({
@@ -163,6 +209,27 @@ describe("MUI-4 masters grid panel", () => {
     const post = calls.find((c) => c.method === "POST")!;
     expect(json(post.init).payload).toEqual({ skill_id: "", skill: "Intake (copy)" });
   });
+
+  test("mui_9_t20 on a project page Create and Duplicate send project_id in the body, not the query", async () => {
+    const { calls } = fakeApi({
+      [LIST]: { body: { items: [S1] } },
+      "POST /admin/masters/SKILLS": { status: 201, body: { ...S1, stable_id: "SK-02" } },
+    });
+    renderWithRefine(<MasterGridPanel info={SKILLS} projectId="p1" duplicate />);
+    fireEvent.click(await screen.findByText("copy SK-01"));
+    expect(await screen.findByText("Duplicated SK-01")).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: /Add Row/ }));
+    const drawer = await screen.findByRole("dialog");
+    fireEvent.change(within(drawer).getByLabelText("Skill"), { target: { value: "Quote" } });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(2));
+
+    for (const post of calls.filter((c) => c.method === "POST")) {
+      expect(post.path).toBe("/admin/masters/SKILLS"); // the server reads project_id from the body only
+      expect(json(post.init).project_id).toBe("p1");
+    }
+  }, 15_000);
 
   test("mui4_t11 Tool Factory: Tools, Agents and Assistants views and category toggles", async () => {
     const TOOLS = info("TOOLING", "Tooling", [

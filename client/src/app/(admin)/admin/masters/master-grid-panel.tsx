@@ -2,7 +2,7 @@
 
 import { DownloadOutlined, PlusOutlined } from "@ant-design/icons";
 import { useCustomMutation, useInvalidate, useList } from "@refinedev/core";
-import { App, AutoComplete, Button, Flex, InputNumber, Select } from "antd";
+import { App, AutoComplete, Button, Flex, Select } from "antd";
 import dynamic from "next/dynamic";
 import { useCallback, useMemo, useState } from "react";
 
@@ -12,7 +12,6 @@ import { dataProvider, ifMatch, type ApiError } from "@/providers/data-provider"
 
 import { EntryDrawer } from "./entry-drawer";
 import {
-  EDIT_HINT,
   facetValues,
   FACETS,
   matchesFacets,
@@ -30,7 +29,6 @@ const MasterGrid = dynamic(() => import("./master-grid"), {
   loading: () => <LoadingState />,
 });
 
-const MAX_ADD = 50;
 const isStale = (e: ApiError) =>
   e.statusCode === 412 || (e.statusCode === 409 && e.problem?.code === "VERSION_CONFLICT");
 
@@ -65,7 +63,7 @@ export function MasterGridPanel({
     onSaved: (e: MasterEntry) => void;
   }) => React.ReactNode;
 }) {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const invalidate = useInvalidate();
   const type = info.master_type;
   const resource = entriesResource(type);
@@ -73,8 +71,8 @@ export function MasterGridPanel({
   const [history, setHistory] = useState<string[]>(() => readHistory(type));
   const [facets, setFacets] = useState<Facets>({});
   const [drawer, setDrawer] = useState<{ id?: string } | null>(null);
-  const [count, setCount] = useState(5);
-  const [adding, setAdding] = useState(false);
+  const [selected, setSelected] = useState<MasterEntry[]>([]);
+  const [reveal, setReveal] = useState<string[]>([]); // ids just added, scrolled into view
   const { mutateAsync } = useCustomMutation<MasterEntry, ApiError>();
   const { result, query } = useList<MasterEntry, ApiError>({
     resource,
@@ -160,9 +158,10 @@ export function MasterGridPanel({
             ];
             try {
               await mutateAsync({
-                url: `${resource}${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`,
+                url: resource,
                 method: "post",
                 values: {
+                  ...(projectId && { project_id: projectId }), // in the body, like Create (MasterEntryCreate)
                   payload: {
                     ...e.payload,
                     [idField]: "", // the server assigns the next id
@@ -182,11 +181,10 @@ export function MasterGridPanel({
     [fresh, mutateAsync, resource, message, reload, fail, duplicate, info.columns, projectId],
   );
 
-  const addRows = async () => {
-    setAdding(true);
+  const addRows = async (count: number) => {
     const idField = info.columns[0]?.field ?? "";
     try {
-      await mutateAsync({
+      const res = await mutateAsync({
         url: `${resource}/bulk${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`,
         method: "post",
         values: {
@@ -196,14 +194,54 @@ export function MasterGridPanel({
         successNotification: false,
       });
       message.success(`Added ${count} blank ${count === 1 ? "row" : "rows"}`);
+      setReveal((res.data as unknown as { created?: string[] }).created ?? []);
       await reload();
     } catch (err) {
       fail(err);
-    } finally {
-      setAdding(false);
     }
   };
 
+  /** Each ticked row through the retire route with its own If-Match; a stale row is reported, not forced. */
+  const retireSelected = () =>
+    modal.confirm({
+      title: `Retire ${selected.length} rows?`,
+      content: "They leave the list; every earlier version is kept.",
+      okText: "Retire",
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        const failed: string[] = [];
+        for (const e of selected) {
+          const label = e.stable_id || e.row_label;
+          try {
+            const current = await dataProvider.getOne<MasterEntry>({ resource, id: e.id });
+            if (current.data.version !== e.version) throw { statusCode: 412 };
+            await mutateAsync({
+              url: `${resource}/${e.id}/retire`,
+              method: "post",
+              values: {},
+              config: { headers: ifMatch(resource, e.id) },
+              successNotification: false,
+            });
+          } catch (err) {
+            failed.push(isStale(err as ApiError) ? `${label} (changed by someone else)` : label);
+          }
+        }
+        const done = selected.length - failed.length;
+        if (failed.length)
+          message.warning(
+            `Retired ${done} of ${selected.length}. Not retired: ${failed.join(", ")}`,
+          );
+        else message.success(`Retired ${done} rows`);
+        setSelected([]);
+        await reload();
+      },
+    });
+
+  const gridActions = {
+    ...actions,
+    onAddRows: info.editable ? addRows : undefined,
+    onSelect: setSelected,
+  };
   const addButton = info.editable && (
     <Button type="primary" icon={<PlusOutlined />} onClick={() => setDrawer({})}>
       Add Row
@@ -286,31 +324,34 @@ export function MasterGridPanel({
           >
             Export CSV
           </Button>
-          {info.editable && (
-            <>
-              <InputNumber
-                min={1}
-                max={MAX_ADD}
-                value={count}
-                onChange={(v) => setCount(v ?? 1)}
-                aria-label="Number of rows to add"
-                style={{ width: 64 }}
-              />
-              <Button loading={adding} onClick={addRows}>
-                Add {count} blank {count === 1 ? "row" : "rows"}
-              </Button>
-            </>
+          {selected.length > 0 && (
+            <Button danger onClick={retireSelected}>
+              Retire selected ({selected.length})
+            </Button>
           )}
           {addButton}
         </Flex>
       </Flex>
       {extra}
       {rows.length ? (
-        <MasterGrid info={info} rows={rows} actions={actions} singleClick={singleClick} />
+        <MasterGrid
+          info={info}
+          rows={rows}
+          actions={gridActions}
+          singleClick={singleClick}
+          reveal={reveal}
+        />
       ) : (
         <EmptyState message={`No ${label} entries match your search.`} />
       )}
-      <Meta>{info.editable ? EDIT_HINT : "Read only"}</Meta>
+      <Flex justify="space-between" wrap gap={8} className="mg-foot">
+        <Meta>
+          {info.editable
+            ? "Column names match the workbook. Hover a header for its description."
+            : "Read only"}
+        </Meta>
+        <Meta>{all.length} rows · saved to BAM</Meta>
+      </Flex>
       {drawerView}
     </>
   );

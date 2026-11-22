@@ -95,11 +95,10 @@ export function EntryDrawer({
     try {
       const payload = toPayload(values);
       const res = await mutateAsync({
-        url: entryId
-          ? versionsUrl(info.master_type, entryId)
-          : `${resource}${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`,
+        url: entryId ? versionsUrl(info.master_type, entryId) : resource,
         method: "post",
-        values: { payload },
+        // a new entry names its project in the body (MasterEntryCreate.project_id); a query string is ignored
+        values: entryId || !projectId ? { payload } : { payload, project_id: projectId },
         config: { headers: entryId ? ifMatch(resource, entryId) : {} },
         successNotification: false,
       });
