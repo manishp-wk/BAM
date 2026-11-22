@@ -19,6 +19,7 @@ import { Button, ConfigProvider, Layout, Menu, theme as antdTheme, type ThemeCon
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Fragment,
   useEffect,
   useMemo,
   useRef,
@@ -35,7 +36,7 @@ import { setAdminTheme, useAdminTheme } from "./admin-theme";
 import logoDark from "./assets/bullm-logo-dark.png";
 import logoLight from "./assets/bullm-logo-light.png";
 import { ModeToggle } from "./mode-toggle";
-import { NavSlot } from "./nav-slot";
+import { NavSlot, type NavSlotValue } from "./nav-slot";
 import { activeHref, adminMode, MASTERS_NAV, type NavItem } from "./nav";
 import "./bullm-tokens.css";
 import "./portal-shell.css";
@@ -228,7 +229,7 @@ function AdminProviders({
   children,
 }: {
   theme: ThemeConfig;
-  navSlot: { slot: HTMLElement | null; fill: (on: boolean) => void };
+  navSlot: NavSlotValue;
   children: ReactNode;
 }) {
   return (
@@ -257,7 +258,8 @@ function AdminFrame({ nav: adminNav, canSwitch, user, font, children }: ShellPro
   const body = useRef<HTMLDivElement>(null);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [filled, fill] = useState(false);
-  const navSlot = useMemo(() => ({ slot, fill }), [slot]);
+  const [trail, setTrail] = useState<string[] | null>(null);
+  const navSlot = useMemo(() => ({ slot, fill, trail: setTrail }), [slot]);
   const needle = query.trim().toLowerCase();
   const items = nav.filter((i) => i.label.toLowerCase().includes(needle));
   const root = mode === "masters" ? "Admin Masters" : "Admin";
@@ -314,14 +316,18 @@ function AdminFrame({ nav: adminNav, canSwitch, user, font, children }: ShellPro
           </Link>
           <nav aria-label="Breadcrumb" className="af-crumbs">
             <span>{root}</span>
-            {page && (
-              <>
+            {(trail ?? (page ? [page] : [])).map((crumb, i, all) => (
+              <Fragment key={i}>
                 <IconChevronRight size={12} aria-hidden />
-                <strong aria-current="page" title={page}>
-                  {page}
-                </strong>
-              </>
-            )}
+                {i === all.length - 1 ? (
+                  <strong aria-current="page" title={crumb}>
+                    {crumb}
+                  </strong>
+                ) : (
+                  <span title={crumb}>{crumb}</span>
+                )}
+              </Fragment>
+            ))}
           </nav>
           <div className="af-right">
             {!phone && <ModeToggle />}

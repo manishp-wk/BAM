@@ -283,3 +283,40 @@ test("mui_9_t14 masters home: Tenant masters card first, project cards, search, 
   await slow(bad.getByText(/The database is down/)).toBeVisible();
   await expect(bad.locator(".mh-card").first()).toContainText("Tenant masters");
 });
+
+test("mui_9_t12 at 1440 the header title is never cut, and the breadcrumb names the project and the master", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(180_000);
+  await signInAs(page, "sbam-admin", baseURL!);
+  await fakeApi(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });
+  for (const [slug, label] of [
+    ["organization", "Organisations"],
+    ["rules", "Rules Engine"],
+    ["skills", "Skills"],
+    ["tools", "Tool Factory"],
+    ["documents", "Documents"],
+  ] as const) {
+    await page.goto(`/admin/masters/projects/${PROJECTS[0]!.id}/${slug}`);
+    await slow(page.locator(".ph-name")).toHaveText(label);
+    await slow(crumbs).toHaveText(`Admin MastersProject 1${label}`);
+    const cut = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>(".ph-kicker, .ph-name")]
+        .filter((e) => e.scrollWidth > e.clientWidth || e.getClientRects().length > 1)
+        .map((e) => e.textContent),
+    );
+    expect(cut, `${slug}: cut or wrapped`).toEqual([]);
+    // one line: the kicker is no taller than the title next to it
+    const [kicker, name] = await Promise.all(
+      [".ph-kicker", ".ph-name"].map((s) => page.locator(s).evaluate((e) => e.clientHeight)),
+    );
+    expect(kicker).toBeLessThanOrEqual(name! + 1);
+  }
+  await page.goto("/admin/masters/tenant/skills");
+  await slow(crumbs).toHaveText("Admin MastersTenant mastersSkills");
+  await page.goto("/admin/masters");
+  await slow(crumbs).toHaveText("Admin MastersProjects"); // the home keeps its own crumb
+});

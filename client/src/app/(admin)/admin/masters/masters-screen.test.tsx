@@ -26,7 +26,10 @@ describe("Admin Masters screen (E3.10)", () => {
     expect(head.textContent).toBe("Admin MastersOrganisations");
     for (const name of [/Download template/, /Export/, /Import workbook/])
       expect(screen.getByRole("button", { name })).toBeDefined();
-    expect(screen.getByText("1 fixed columns")).toBeDefined();
+    // the edit hint and the column count sit under the header, not in its row
+    expect(
+      screen.getByText(/to edit · Ctrl\+Enter to save · Esc to cancel · 1 fixed columns$/),
+    ).toBeDefined();
   });
 
   test("e3_10_t03 the Rules page is the Rules Engine: workflow map, filters and the row count", async () => {

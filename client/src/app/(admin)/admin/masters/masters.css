@@ -248,9 +248,19 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ms-fixed {
-  align-self: center;
+.ms-note {
+  margin: -4px 0 12px;
   font-size: 12px;
   color: var(--faint);
-  white-space: nowrap;
+}
+/* On a phone the workbook buttons wrap below the title. */
+@media (max-width: 640px) {
+  .ph-head:has(> .ms-actions) {
+    flex-wrap: wrap;
+  }
+  .ms-actions {
+    flex-basis: 100%;
+    justify-content: flex-start;
+    margin-left: 0;
+  }
 }

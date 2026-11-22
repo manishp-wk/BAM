@@ -8,7 +8,7 @@ import { App, Button } from "antd";
 import { useState } from "react";
 
 import { PageHead } from "@/components/shell/page-head";
-import { ShellNav } from "@/components/shell/nav-slot";
+import { ShellCrumbs, ShellNav } from "@/components/shell/nav-slot";
 import { ApiErrorState, EmptyState, LoadingState } from "@/components/ui-kit";
 import type { MasterType, MasterTypes } from "@/contracts";
 import type { ApiError } from "@/providers/data-provider";
@@ -102,6 +102,7 @@ export function MastersScreen({
     .length;
   return (
     <>
+      <ShellCrumbs crumbs={[projectName ?? "Tenant masters", MASTERS[master]]} />
       <ShellNav>
         <MastersNav
           base={base}
@@ -114,14 +115,8 @@ export function MastersScreen({
       <PageHead
         kicker="Admin Masters"
         title={MASTERS[master]}
-        hint={
-          master === "documents"
-            ? "Uploads are scanned, parsed and routed to a master"
-            : HINT(master === "skills" ? "Click" : "Double-click")
-        }
         actions={
-          <div className="ph-actions">
-            {fixed !== undefined && <span className="ms-fixed">{fixed} fixed columns</span>}
+          <div className="ph-actions ms-actions">
             <Button
               icon={<FileExcelOutlined />}
               loading={busy === "template"}
@@ -142,6 +137,13 @@ export function MastersScreen({
           </div>
         }
       >
+        {/* Under the header, so the kicker, the title and the buttons keep one uncrowded row */}
+        <p className="ms-note">
+          {master === "documents"
+            ? "Uploads are scanned, parsed and routed to a master"
+            : HINT(master === "skills" ? "Click" : "Double-click")}
+          {fixed !== undefined && ` · ${fixed} fixed columns`}
+        </p>
         {downloadError && (
           <div style={{ marginBottom: 16 }}>
             <ApiErrorState error={downloadError} onRetry={() => setDownloadError(null)} />
