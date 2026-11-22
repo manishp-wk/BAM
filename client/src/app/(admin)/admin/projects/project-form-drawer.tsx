@@ -2,7 +2,6 @@
 
 import { useCreate, useOne, useUpdate } from "@refinedev/core";
 import {
-  Alert,
   Button,
   Collapse,
   Drawer,
@@ -17,7 +16,7 @@ import {
 } from "antd";
 import { useState } from "react";
 
-import { ApiErrorState, LoadingState } from "@/components/ui-kit";
+import { ApiErrorState, Banner, LoadingState, useReturnFocus } from "@/components/ui-kit";
 import type { Project } from "@/contracts";
 import type { ApiError } from "@/providers/data-provider";
 
@@ -83,6 +82,7 @@ export function ProjectFormDrawer({
   onClose: () => void;
   onSaved: (project: Project) => void;
 }) {
+  useReturnFocus();
   const editing = projectId !== undefined;
   const [form] = Form.useForm<ProjectForm>();
   const notes = Form.useWatch("context_notes", form);
@@ -175,12 +175,12 @@ export function ProjectFormDrawer({
         <ApiErrorState error={query.error} onRetry={() => query.refetch()} />
       )}
       {archived && (
-        <Alert type="info" showIcon message={ARCHIVED_MESSAGE} style={{ marginBottom: 16 }} />
+        <Banner type="info" showIcon message={ARCHIVED_MESSAGE} style={{ marginBottom: 16 }} />
       )}
       {error && (
         <div style={{ marginBottom: 16 }}>
           {problemCode(error) === "PROJECT_ARCHIVED" ? (
-            <Alert type="info" showIcon message={ARCHIVED_MESSAGE} />
+            <Banner type="info" showIcon message={ARCHIVED_MESSAGE} />
           ) : (
             <ApiErrorState error={error} onRetry={() => form.submit()} />
           )}
@@ -280,11 +280,11 @@ export function ProjectFormDrawer({
           {notesTab === "Preview" && (
             <div
               style={{
-                border: "1px solid var(--sbam-grid-line, #e5e7eb)",
+                border: "1px solid var(--border)",
                 borderRadius: 8,
                 padding: "8px 16px",
                 minHeight: 140,
-                background: "var(--sbam-grid-head, #fafafa)",
+                background: "var(--surface-2)",
               }}
             >
               <MarkdownPreview source={notes} />

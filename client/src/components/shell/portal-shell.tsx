@@ -1,10 +1,31 @@
 "use client";
 
-import { MenuOutlined, MoonOutlined, SunOutlined } from "@ant-design/icons";
+import { MenuOutlined } from "@ant-design/icons";
+import {
+  IconAdjustmentsHorizontal,
+  IconBuilding,
+  IconChevronRight,
+  IconCoins,
+  IconDatabase,
+  IconFolders,
+  IconMenu2,
+  IconMoon,
+  IconPackages,
+  IconSearch,
+  IconSun,
+  IconUsers,
+} from "@tabler/icons-react";
 import { Button, ConfigProvider, Layout, Menu, theme as antdTheme, type ThemeConfig } from "antd";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 
 import { signOut, switchPortal } from "@/app/(auth)/actions";
 import { NotificationCenter } from "@/components/ui-kit";
@@ -14,7 +35,9 @@ import logoDark from "./assets/bullm-logo-dark.png";
 import logoLight from "./assets/bullm-logo-light.png";
 import { ModeToggle } from "./mode-toggle";
 import { activeHref, adminMode, MASTERS_NAV, type NavItem } from "./nav";
+import "./bullm-tokens.css";
 import "./portal-shell.css";
+import "./admin-antd.css";
 
 // The switch signs in again through the other portal's Keycloak client (#927): its token is the only one that portal's API accepts.
 const PORTAL = {
@@ -22,98 +45,122 @@ const PORTAL = {
   fde: { name: "FDE", other: { portal: "admin", label: "Admin portal" } },
 } as const;
 
-// The approved Admin Masters look (#785): white sider and header, BuLLM blue for the selection.
-const LIGHT = {
-  bar: "#ffffff",
-  line: "#dce3ee",
-  body: "#f6f8fb",
-  pick: "#f2f9fd",
-  picked: "#006c99",
-};
-const DARK = {
-  bar: "#101e32",
-  line: "#22395c",
-  body: "#0b1526",
-  pick: "#1c2e51",
-  picked: "#5b83f2",
+// The FDE portal keeps the approved #785 look until #716 removes this shell: white sider and header, BuLLM blue.
+const FDE_THEME: ThemeConfig = {
+  algorithm: antdTheme.defaultAlgorithm,
+  token: { colorPrimary: "#006c99" },
+  components: {
+    // a theme="light" Sider reads lightSiderBg, not siderBg
+    Layout: { headerBg: "#ffffff", lightSiderBg: "#ffffff", bodyBg: "#f6f8fb", headerHeight: 64 },
+    Menu: {
+      itemBg: "#ffffff",
+      itemHeight: 41,
+      itemBorderRadius: 8,
+      itemMarginInline: 0,
+      itemSelectedBg: "#f2f9fd",
+      itemSelectedColor: "#006c99",
+      activeBarBorderWidth: 0,
+    },
+  },
 };
 
-function shellTheme(dark: boolean): ThemeConfig {
-  const c = dark ? DARK : LIGHT;
+// The Workbench tokens (bullm-tokens.css) as the concrete colours antd needs, after
+// app/(workbench)/projects/[projectId]/workbench/host-theme.tsx: antd derives shades, so no CSS variables here.
+const BRIDGE = {
+  light: {
+    colorPrimary: "#006c99",
+    colorBgLayout: "#F3F6FB",
+    colorBorder: "#DCE3EE",
+    colorText: "#0F1B2D",
+    colorTextSecondary: "#55667F",
+  },
+  dark: {
+    colorPrimary: "#5B83F2",
+    colorBgBase: "#0B1526",
+    colorBgLayout: "#0B1526",
+    colorBgContainer: "#101E32",
+    colorBgElevated: "#142540",
+    colorBorder: "#22395C",
+    colorBorderSecondary: "#22395C",
+    colorText: "#E6EDF7",
+    colorTextSecondary: "#93A6C2",
+  },
+};
+
+export function adminTheme(dark: boolean, font?: string): ThemeConfig {
   return {
     algorithm: dark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
-    // Dark: the navy surfaces of the approved style.css instead of antd's near-black defaults.
-    token: dark
-      ? {
-          colorPrimary: "#5b83f2",
-          colorBgLayout: c.body,
-          colorBgContainer: c.bar,
-          colorBgElevated: "#142540",
-          colorBorder: "#2e4a73",
-          colorBorderSecondary: c.line,
-        }
-      : { colorPrimary: "#006c99" },
-    components: {
-      // a theme="light" Sider reads lightSiderBg, not siderBg
-      Layout: { headerBg: c.bar, lightSiderBg: c.bar, bodyBg: c.body, headerHeight: 64 },
-      Menu: {
-        itemBg: c.bar,
-        itemHeight: 41,
-        itemBorderRadius: 8,
-        itemMarginInline: 0,
-        itemSelectedBg: c.pick,
-        itemSelectedColor: c.picked,
-        activeBarBorderWidth: 0,
-      },
+    token: {
+      ...BRIDGE[dark ? "dark" : "light"],
+      borderRadius: 8,
+      ...(font && { fontFamily: font }),
     },
   };
 }
 
-export function PortalShell({
-  portal,
-  nav: portalNav,
-  canSwitch,
-  user,
-  children,
-}: {
+const ICONS: Record<string, typeof IconFolders> = {
+  "/admin/projects": IconFolders,
+  "/admin/users": IconUsers,
+  "/admin/registry": IconPackages,
+  "/admin/srim-defaults": IconAdjustmentsHorizontal,
+  "/admin/token-caps": IconCoins,
+  "/admin/tenants": IconBuilding,
+  "/admin/masters": IconFolders,
+  "/admin/masters/tenant": IconDatabase,
+};
+
+// NAVIGATE width in % of the body, per browser. Storage can be missing or throw: then the default applies.
+const PANE_KEY = "sbam-admin-pane-v1";
+const PANE = { min: 12, max: 45, initial: 20 };
+const clampPane = (n: number) => Math.min(PANE.max, Math.max(PANE.min, n));
+function readPane(): number {
+  try {
+    const n = Number(window.localStorage.getItem(PANE_KEY));
+    if (n) return clampPane(n);
+  } catch {
+    // storage unavailable
+  }
+  return PANE.initial;
+}
+const noSubscribe = () => () => {};
+
+// Phone widths (portal-shell.css 640px): the Admin | Admin Masters switch moves from the top bar into NAVIGATE.
+const PHONE = "(max-width: 640px)";
+const onPhoneChange = (cb: () => void) => {
+  const m = window.matchMedia(PHONE);
+  m.addEventListener("change", cb);
+  return () => m.removeEventListener("change", cb);
+};
+const isPhone = () => window.matchMedia(PHONE).matches;
+
+type ShellProps = {
   portal: keyof typeof PORTAL;
   nav: NavItem[];
   canSwitch: boolean;
   /** Who is signed in (email or name), for the account menu. */
   user?: string;
+  /** The admin portal's font stack (Inter, loaded by app/(admin)/layout.tsx). */
+  font?: string;
   children: ReactNode;
-}) {
+};
+
+/** The admin portal gets the Workbench frame (#972); the FDE portal keeps the antd layout until #716. */
+export function PortalShell(props: ShellProps) {
+  return props.portal === "admin" ? <AdminFrame {...props} /> : <FdeShell {...props} />;
+}
+
+function FdeShell({ portal, nav, canSwitch, user, children }: ShellProps) {
   const pathname = usePathname();
-  // Admin Masters mode swaps the sidebar (#869); the FDE pages and the Admin mode keep the nav they were given.
-  const nav = portal === "admin" && adminMode(pathname) === "masters" ? MASTERS_NAV : portalNav;
   const selected = activeHref(nav, pathname);
   const { name, other } = PORTAL[portal];
-  const stored = useAdminTheme();
-  // The theme toggle belongs to the admin portal; the FDE pages that share this shell stay light.
-  const dark = portal === "admin" && stored === "dark";
   // Below the lg breakpoint the sider hides; antd's own trigger is an unlabelled span, so use a real button.
   const [collapsed, setCollapsed] = useState(false);
   const [narrow, setNarrow] = useState(false);
   const title = nav.find((i) => i.href === selected)?.label ?? name;
 
-  // The shared ui-kit tables read CSS variables (ui-kit/grid.tsx); on <html> they also reach drawers
-  // and modals, which render outside the shell.
-  useEffect(() => {
-    const root = document.documentElement;
-    if (dark) root.dataset.sbamTheme = "dark";
-    else delete root.dataset.sbamTheme;
-    return () => {
-      delete root.dataset.sbamTheme;
-    };
-  }, [dark]);
-
   return (
-    <ConfigProvider theme={shellTheme(dark)}>
-      <Layout
-        className="portal-shell"
-        data-theme={dark ? "dark" : "light"}
-        style={{ minHeight: "100vh" }}
-      >
+    <ConfigProvider theme={FDE_THEME}>
+      <Layout className="portal-shell" data-theme="light" style={{ minHeight: "100vh" }}>
         <Layout.Sider
           id="portal-nav"
           className="portal-sider"
@@ -130,13 +177,7 @@ export function PortalShell({
         >
           <Link href={nav[0]?.href ?? "/"} className="portal-brand" aria-label="BuLLM home">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={(dark ? logoDark : logoLight).src}
-              alt="BuLLM"
-              className="portal-logo"
-              width={177}
-              height={46}
-            />
+            <img src={logoLight.src} alt="BuLLM" className="portal-logo" width={177} height={46} />
           </Link>
           <div className="portal-nav-label">{name} workspace</div>
           <Menu
@@ -166,18 +207,7 @@ export function PortalShell({
               />
             )}
             <span className="portal-title">{title}</span>
-            {portal === "admin" && <ModeToggle />}
             <div className="portal-header-right">
-              {portal === "admin" && (
-                <Button
-                  type="text"
-                  icon={dark ? <SunOutlined /> : <MoonOutlined />}
-                  aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
-                  aria-pressed={dark}
-                  title={dark ? "Switch to light mode" : "Switch to dark mode"}
-                  onClick={() => setAdminTheme(dark ? "light" : "dark")}
-                />
-              )}
               <NotificationCenter />
               <AccountMenu user={user} other={canSwitch ? other : null} />
             </div>
@@ -185,6 +215,185 @@ export function PortalShell({
           <Layout.Content style={{ padding: 24 }}>{children}</Layout.Content>
         </Layout>
       </Layout>
+    </ConfigProvider>
+  );
+}
+
+/** The Workbench frame (#972): 56px top bar, then NAVIGATE and the workspace as rounded panes on --bg. */
+function AdminFrame({ nav: adminNav, canSwitch, user, font, children }: ShellProps) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const mode = adminMode(pathname);
+  // Admin Masters mode swaps the NAVIGATE items (#869).
+  const nav = mode === "masters" ? MASTERS_NAV : adminNav;
+  const selected = activeHref(nav, pathname);
+  const dark = useAdminTheme() === "dark";
+  const theme = dark ? "dark" : "light";
+  const [query, setQuery] = useState("");
+  const [drawer, setDrawer] = useState(false);
+  const stored = useSyncExternalStore(noSubscribe, readPane, () => PANE.initial);
+  const [dragged, setDragged] = useState<number | null>(null);
+  const pane = dragged ?? stored;
+  const phone = useSyncExternalStore(onPhoneChange, isPhone, () => false);
+  const body = useRef<HTMLDivElement>(null);
+  const needle = query.trim().toLowerCase();
+  const items = nav.filter((i) => i.label.toLowerCase().includes(needle));
+  const root = mode === "masters" ? "Admin Masters" : "Admin";
+  const page = nav.find((i) => i.href === selected)?.label;
+
+  // Drawers, modals and popups render under <body>: the tokens and the primary-button style reach them from <html>.
+  useEffect(() => {
+    const html = document.documentElement;
+    html.classList.add("bam-admin");
+    html.dataset.theme = theme;
+    return () => {
+      html.classList.remove("bam-admin");
+      delete html.dataset.theme;
+    };
+  }, [theme]);
+
+  const resize = (next: number, save: boolean) => {
+    const n = clampPane(next);
+    setDragged(n);
+    if (!save) return;
+    try {
+      window.localStorage.setItem(PANE_KEY, String(Math.round(n)));
+    } catch {
+      // not persisted; the width still applies for this page
+    }
+  };
+  const drag = (e: PointerEvent<HTMLDivElement>) => {
+    const box = body.current?.getBoundingClientRect();
+    if (!box || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    resize(((e.clientX - box.left) / box.width) * 100, e.type === "pointerup");
+  };
+
+  return (
+    <ConfigProvider theme={adminTheme(dark, font)}>
+      <div
+        className="portal-shell bam-admin admin-frame"
+        data-theme={theme}
+        style={font ? { fontFamily: font } : undefined}
+      >
+        <header className="af-top">
+          <button
+            type="button"
+            className="icon-btn af-burger"
+            aria-label={drawer ? "Close navigation" : "Open navigation"}
+            aria-expanded={drawer}
+            aria-controls="portal-nav"
+            onClick={() => setDrawer((d) => !d)}
+          >
+            <IconMenu2 size={18} />
+          </button>
+          <Link href={nav[0]?.href ?? "/"} className="af-brand" aria-label="BuLLM home">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={(dark ? logoDark : logoLight).src} alt="BuLLM" width={177} height={46} />
+          </Link>
+          <nav aria-label="Breadcrumb" className="af-crumbs">
+            <span>{root}</span>
+            {page && (
+              <>
+                <IconChevronRight size={12} aria-hidden />
+                <strong aria-current="page" title={page}>
+                  {page}
+                </strong>
+              </>
+            )}
+          </nav>
+          <div className="af-right">
+            {!phone && <ModeToggle />}
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
+              aria-pressed={dark}
+              title={dark ? "Switch to light mode" : "Switch to dark mode"}
+              onClick={() => setAdminTheme(dark ? "light" : "dark")}
+            >
+              {dark ? <IconSun size={18} /> : <IconMoon size={18} />}
+            </button>
+            <NotificationCenter />
+            <AccountMenu user={user} other={canSwitch ? PORTAL.admin.other : null} />
+          </div>
+        </header>
+        <div
+          ref={body}
+          className="af-body"
+          data-drawer={drawer || undefined}
+          onKeyDown={(e) => e.key === "Escape" && drawer && setDrawer(false)}
+          style={{ gridTemplateColumns: `minmax(200px, ${pane}%) 6px minmax(0, 1fr)` }}
+        >
+          <aside id="portal-nav" className="shell-pane af-nav" aria-label="Navigate">
+            <div className="shell-head">
+              <h2>Navigate</h2>
+            </div>
+            {phone && <ModeToggle />}
+            <div className="nv-body">
+              <div className="nv-card">
+                <span className="nv-card-title">{root} workspace</span>
+                <label className="nv-search">
+                  <IconSearch size={14} aria-hidden />
+                  <input
+                    type="search"
+                    placeholder="Search pages"
+                    aria-label="Search pages"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && items[0]) {
+                        setDrawer(false);
+                        router.push(items[0].href);
+                      }
+                    }}
+                  />
+                </label>
+              </div>
+              <ul className="nv-list">
+                {items.map((item) => {
+                  const Icon = ICONS[item.href] ?? IconFolders;
+                  const on = item.href === selected;
+                  return (
+                    <li key={item.href}>
+                      <Link
+                        href={item.href}
+                        className={`nv-item${on ? " on" : ""}`}
+                        aria-current={on ? "page" : undefined}
+                        title={item.label}
+                        onClick={() => setDrawer(false)}
+                      >
+                        <Icon size={16} aria-hidden />
+                        <span className="nv-label">{item.label}</span>
+                      </Link>
+                    </li>
+                  );
+                })}
+                {!items.length && <li className="nv-none">No page matches “{query}”.</li>}
+              </ul>
+            </div>
+          </aside>
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize navigation"
+            aria-valuenow={Math.round(pane)}
+            aria-valuemin={PANE.min}
+            aria-valuemax={PANE.max}
+            tabIndex={0}
+            className="af-divider"
+            onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+            onPointerMove={drag}
+            onPointerUp={drag}
+            onKeyDown={(e) => {
+              const step = { ArrowLeft: -2, ArrowRight: 2 }[e.key];
+              if (step) resize(pane + step, true);
+            }}
+          />
+          <main className="shell-pane af-work">{children}</main>
+          {/* The burger and Escape are the keyboard way to close it; the scrim is for the pointer. */}
+          <div className="drawer-scrim" aria-hidden onClick={() => setDrawer(false)} />
+        </div>
+      </div>
     </ConfigProvider>
   );
 }

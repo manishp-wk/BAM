@@ -1,5 +1,8 @@
-import { Alert, Result } from "antd";
+import { IconAlertCircle } from "@tabler/icons-react";
+import { Result } from "antd";
 import type { ReactNode } from "react";
+
+import "./ui-kit.css";
 
 /** RFC 9457 problem+json, as returned by the SBAM API (TD §8). */
 export type Problem = { status: number; title?: string; detail?: string; code?: string };
@@ -13,13 +16,15 @@ export function ErrorPanel({ problem }: { problem: Problem }) {
   if (problem.status === 403) {
     return <Forbidden />;
   }
+  // The Workbench ErrorState (#972).
   return (
-    <Alert
-      type="error"
-      showIcon
-      message={problem.title ?? "Something went wrong"}
-      description={problem.detail}
-    />
+    <div className="state state-error" role="alert">
+      <span className="state-icon" aria-hidden>
+        <IconAlertCircle size={20} />
+      </span>
+      <p className="state-title">{problem.title ?? "Something went wrong"}</p>
+      {problem.detail && <p className="state-body">{problem.detail}</p>}
+    </div>
   );
 }
 

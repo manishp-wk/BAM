@@ -21,6 +21,7 @@ import {
 import dayjs from "dayjs";
 import { useMemo, useState } from "react";
 
+import { PageHead } from "@/components/shell/page-head";
 import {
   ApiErrorState,
   CountBadge,
@@ -30,7 +31,6 @@ import {
   head,
   LoadingState,
   Meta,
-  MUTED,
   StatusBadge,
 } from "@/components/ui-kit";
 import type { Project, ProjectStatus } from "@/contracts";
@@ -215,14 +215,14 @@ export function ProjectsScreen() {
       </Flex>
       <div
         style={{
-          borderTop: "1px solid var(--sbam-grid-line, #e5e7eb)",
+          borderTop: "1px solid var(--border)",
           marginTop: 12,
           paddingTop: 10,
         }}
       >
         <Meta>
-          <strong style={{ color: "var(--sbam-muted, #475569)" }}>More fields →</strong> Description
-          · Context notes (Markdown, with the masters template and document guide) — in Edit
+          <strong style={{ color: "var(--muted)" }}>More fields →</strong> Description · Context
+          notes (Markdown, with the masters template and document guide) — in Edit
         </Meta>
       </div>
     </>
@@ -253,18 +253,16 @@ export function ProjectsScreen() {
     );
 
   return (
-    <div>
-      <Flex justify="space-between" align="flex-start" wrap gap={12} style={{ marginBottom: 20 }}>
-        <div>
-          <Typography.Title level={1} style={{ margin: 0, fontSize: 20, fontWeight: 600 }}>
-            Projects
-          </Typography.Title>
-          <Typography.Text style={{ color: MUTED }}>
-            Create tenant projects, add context notes and assign the FDEs who build them
-          </Typography.Text>
-        </div>
-        {projects.length > 0 && newProject}
-      </Flex>
+    <PageHead
+      kicker="Admin"
+      title="Projects"
+      hint="Create tenant projects, add context notes and assign the FDEs who build them"
+      footer={
+        projects.length > 0
+          ? { status: `${counts.ACTIVE} active · ${counts.ARCHIVED} archived`, action: newProject }
+          : undefined
+      }
+    >
       {body}
 
       {editor && (
@@ -300,6 +298,6 @@ export function ProjectsScreen() {
           }}
         />
       )}
-    </div>
+    </PageHead>
   );
 }

@@ -1,11 +1,19 @@
-import { Empty, Skeleton } from "antd";
+import { IconInbox } from "@tabler/icons-react";
+import { Skeleton } from "antd";
 import type { ReactNode } from "react";
 
+import "./ui-kit.css";
+
+/** The Workbench Empty state (#972): a dashed card with an icon, the message and an optional action. */
 export function EmptyState({ message, action }: { message: string; action?: ReactNode }) {
   return (
-    <Empty description={message} style={{ padding: "48px 0" }}>
+    <div className="state">
+      <span className="state-icon" aria-hidden>
+        <IconInbox size={20} />
+      </span>
+      <p className="state-title">{message}</p>
       {action}
-    </Empty>
+    </div>
   );
 }
 

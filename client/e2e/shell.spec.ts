@@ -11,7 +11,7 @@ test("e1_13_t01 admin shell shows projects, users, registry, tenants and the Adm
   await signInAs(page, "sbam-admin", baseURL!);
   await page.goto("/");
   await expect(page).toHaveURL(/\/admin\/projects$/);
-  const nav = page.locator(".ant-layout-sider");
+  const nav = page.getByRole("complementary", { name: "Navigate" }); // the Workbench frame (#972)
   for (const item of ["Projects", "Users & Roles", "Registry", "Tenants"]) {
     await expect(nav.getByRole("link", { name: item })).toBeVisible();
   }
