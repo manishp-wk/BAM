@@ -76,20 +76,16 @@ describe("Admin Masters NAVIGATE (#972 PR 2)", () => {
     );
   });
 
-  test("mui_9_t13 Add files and Add templates open the coming-in-#784 dialog", async () => {
+  test("mui_9_t13 Add files opens the #784 flow; Add templates the coming-in-#784 dialog", async () => {
     render();
-    for (const [label, part] of [
-      ["Add files", 2],
-      ["Add templates", 3],
-    ] as const) {
-      fireEvent.click(screen.getByRole("button", { name: label }));
-      // antd gives every test modal the same aria-labelledby id, so find the dialog by its text
-      const text = await screen.findByText(`${label} is coming in #784 part ${part}/4.`, {
-        exact: false,
-      });
-      const dialog = text.closest<HTMLElement>("[role=dialog]")!;
-      expect(within(dialog).getByRole("link").getAttribute("href")).toContain("/issues/784");
-      fireEvent.click(within(dialog).getAllByRole("button", { name: "Close" }).at(-1)!);
-    }
+    fireEvent.click(screen.getByRole("button", { name: "Add files" }));
+    expect(await screen.findByText("Choose files")).toBeDefined(); // the Source step (#784 part 2)
+    fireEvent.click(screen.getByRole("button", { name: "Add templates" }));
+    // antd gives every test modal the same aria-labelledby id, so find the dialog by its text
+    const text = await screen.findByText("Add templates is coming in #784 part 3/4.", {
+      exact: false,
+    });
+    const dialog = text.closest<HTMLElement>("[role=dialog]")!;
+    expect(within(dialog).getByRole("link").getAttribute("href")).toContain("/issues/784");
   });
 });

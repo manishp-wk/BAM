@@ -1,7 +1,10 @@
 import type {
   ImportMode,
   ImportReport,
+  MasterBulkReport,
+  MasterBulkRequest,
   MasterDocumentOut,
+  MasterFileParseResult,
   MasterStatus,
   MasterType,
 } from "@/contracts";
@@ -163,12 +166,13 @@ export function uploadMessage(error: ApiError): string {
 }
 
 /** POST /admin/master-documents (multipart; the server scans, routes and stores it). */
-export async function uploadDocument(file: File): Promise<MasterDocumentOut> {
+export async function uploadDocument(file: File, signal?: AbortSignal): Promise<MasterDocumentOut> {
   const form = new FormData();
   form.append("file", file);
   const res = await fetch(`${API_BASE}/${DOCUMENTS}`, {
     method: "POST",
     body: form,
+    signal,
     headers: { accept: "application/json" },
     credentials: "same-origin",
   });
@@ -200,3 +204,41 @@ export const TIPS: Record<MasterSlug | "masters", string> = {
     "Tool Factory: the tool registry - agents, assistants, MCPs, OSS, skills, APIs, frameworks and enterprise systems.",
   documents: "Master documents: uploaded, scanned for malware, parsed and routed to a master.",
 };
+
+// --- Add files (#784 part 2) -------------------------------------------------------------------
+
+/** POST /admin/masters/parse: the sheets of a table; `preview` (50 rows) maps, `all` imports. */
+export async function parseFile(
+  file: File,
+  rows: "preview" | "all",
+  signal?: AbortSignal,
+): Promise<MasterFileParseResult> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(`${API_BASE}/admin/masters/parse?rows=${rows}`, {
+    method: "POST",
+    body: form,
+    headers: { accept: "application/json" },
+    credentials: "same-origin",
+    signal,
+  });
+  if (!res.ok) throw await toApiError(res);
+  return (await res.json()) as MasterFileParseResult;
+}
+
+/** POST /admin/masters/{type}/bulk (#782): validate-only writes nothing; upsert adds new rows only. */
+export async function bulkRows(
+  type: MasterType,
+  body: MasterBulkRequest,
+  projectId?: string,
+): Promise<MasterBulkReport> {
+  const query = projectId ? `?project_id=${projectId}` : "";
+  const res = await fetch(`${API_BASE}/${entriesResource(type)}/bulk${query}`, {
+    method: "POST",
+    body: JSON.stringify(body),
+    headers: { accept: "application/json", "content-type": "application/json" },
+    credentials: "same-origin",
+  });
+  if (!res.ok) throw await toApiError(res);
+  return (await res.json()) as MasterBulkReport;
+}

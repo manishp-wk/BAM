@@ -122,7 +122,7 @@ export function MastersNav({
         {projectName ?? "Tenant masters"}
       </strong>
       <div className="mt-add">
-        <AddFiles />
+        <AddFiles projectId={projectId} />
         <AddTemplates />
       </div>
       <div className="mt-root">
