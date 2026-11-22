@@ -8,6 +8,7 @@ import type { MasterEntry, MasterTypeInfo } from "@/contracts";
 import type { ApiError } from "@/providers/data-provider";
 
 import { chips } from "./grid-tools";
+import { ImportButton } from "./import-rows";
 import { MasterGridPanel } from "./master-grid-panel";
 import { cellText, entriesResource, scopeQuery } from "./masters-api";
 
@@ -75,12 +76,21 @@ export function ToolFactory({
   );
   return (
     <>
-      <Segmented<View>
-        options={options}
-        value={options.includes(view) ? view : options[0]}
-        onChange={setView}
-        style={{ marginTop: 16 }}
-      />
+      {/* ponytail: Import sits right of the switch until #972 PR 3 builds the toggle row */}
+      <Flex gap={8} wrap align="center" style={{ marginTop: 16 }}>
+        <Segmented<View>
+          options={options}
+          value={options.includes(view) ? view : options[0]}
+          onChange={setView}
+        />
+        {agents && (
+          <ImportButton
+            master="AGENTS"
+            kind={view === "Assistants" ? "Assistant" : "Agent"}
+            projectId={projectId}
+          />
+        )}
+      </Flex>
       {view === "Tools" && tools ? (
         <MasterGridPanel
           key="tools"

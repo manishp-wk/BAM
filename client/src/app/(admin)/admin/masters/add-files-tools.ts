@@ -78,3 +78,54 @@ export function summary(tables: { score: number; blocked: string | null }[]): st
   const ready = tables.filter((t) => !t.blocked && t.score >= READY_SCORE).length;
   return `${tables.length} table${tables.length === 1 ? "" : "s"} · ${ready} ready · ${tables.length - ready} need mapping`;
 }
+
+// --- Import agents / skills (#784 part 4) ------------------------------------------------------
+
+export type ImportMaster = "AGENTS" | "SKILLS";
+export type Kind = "Agent" | "Assistant";
+type Row = Record<string, string | undefined>;
+
+const asKind = (v = ""): Kind | null =>
+  /assist/i.test(v) ? "Assistant" : /agent/i.test(v) ? "Agent" : null;
+const typeHeader = (row: Row) => Object.keys(row).find((h) => norm(h) === "type");
+
+/** A row's kind from the column mapped to `kind`, else a Type column that says Agent or Assistant; null = not in the file. */
+export function detectKind(row: Row, mapping: Mapping): Kind | null {
+  const kindHeader = Object.keys(mapping).find((h) => mapping[h] === "kind");
+  const type = typeHeader(row);
+  return asKind(kindHeader && row[kindHeader]) ?? asKind(type && row[type]);
+}
+
+/** What the found list shows per row: the name, and a short description. */
+const SHOWN: Record<ImportMaster, { name: string; detail: string[] }> = {
+  AGENTS: { name: "agent_name", detail: ["reference", "tools", "type", "model"] },
+  SKILLS: { name: "skill", detail: ["instruction", "outcome"] },
+};
+export function shown(master: ImportMaster, row: Row, mapping: Mapping) {
+  const [mapped] = mapRows([row], mapping);
+  const { name, detail } = SHOWN[master];
+  return {
+    name: mapped?.[name] || "(no name)",
+    detail: detail.map((f) => mapped?.[f]).find(Boolean) ?? "",
+  };
+}
+
+/**
+ * The bulk rows of the ticked items: their mapped columns; for agents also `kind` and `source`
+ * ("Imported · <file>"). Ids stay as the file has them: a blank one is assigned by the server (#782).
+ */
+export function importRows(
+  master: ImportMaster,
+  items: { row: Row; kind: Kind }[],
+  mapping: Mapping,
+  fileName: string,
+): Record<string, string>[] {
+  return items.map(({ row, kind }) => {
+    const [out] = mapRows([row], mapping) as [Record<string, string>];
+    if (master !== "AGENTS") return out;
+    const type = typeHeader(row);
+    // a Type column that only said Agent / Assistant was the kind, not the agent's type
+    if (type && mapping[type] === "type" && asKind(row[type])) delete out.type;
+    return { ...out, kind, source: `Imported · ${fileName}` };
+  });
+}
