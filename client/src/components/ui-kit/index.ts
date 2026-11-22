@@ -13,10 +13,10 @@ export { NotificationBell } from "./notification-bell";
 export { NotificationCenter } from "./notification-center";
 export { useReturnFocus } from "./use-return-focus";
 export {
-  PIPELINE_STATES,
+  KNOWN_STATES,
   StatusBadge,
   StatusPill,
-  WORKFLOW_STATES,
+  type KnownState,
   type Tone,
 } from "./status-badge";
 export { PIPELINE_STEPS, StepTimeline } from "./step-timeline";
