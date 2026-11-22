@@ -365,6 +365,7 @@ test("mui4 screenshots: every grid, light, dark and 390 px (only with E2E_SHOTS)
 }) => {
   const dir = process.env.E2E_SHOTS;
   test.skip(!dir, "E2E_SHOTS names the folder");
+  test.setTimeout(300_000); // each master is a page load now (#972 PR 2)
   mkdirSync(dir!, { recursive: true });
   await fakeMasters(page);
   const shoot = async (name: string, theme: "light" | "dark", width: number) => {
