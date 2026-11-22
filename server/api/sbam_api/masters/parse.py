@@ -6,6 +6,9 @@ import's container checks and is read by openpyxl in read-only, values-only mode
 never evaluated (its cached value is read). CSV is stdlib `csv` (utf-8, delimiter sniffed), JSON is
 a list of objects or `{sheet: [objects]}`. Nothing is stored or written for a clean file.
 
+`limit` is how many data rows each sheet carries: the 50-row preview for the mapping step, or up to
+the bulk import limit for the import itself; `truncated` marks a sheet with more rows than that.
+
 ponytail: answered in the request threadpool like the import; move to Temporal if files grow.
 """
 
@@ -50,6 +53,7 @@ def parse_file(
     storage: StorageBackend,
     filename: str,
     data: bytes,
+    limit: int = MAX_PREVIEW_ROWS,
 ) -> MasterFileParseResult:
     if len(data) > MAX_WORKBOOK_BYTES:
         raise ApiError(413, ErrorCode.FILE_TOO_LARGE, "The file is larger than 15 MB")
@@ -67,7 +71,7 @@ def parse_file(
     sha256 = f"sha256:{hashlib.sha256(data).hexdigest()}"
     _scan(session, user, settings, storage, scope, sha256, data)
     reader = {"xlsx": _xlsx, "csv": _csv, "json": _json}[file_format]
-    sheets, warnings = reader(filename, data)
+    sheets, warnings = reader(filename, data, limit)
     if not sheets:
         raise _empty()
     return MasterFileParseResult(
@@ -121,8 +125,14 @@ def _headers(cells: list[str]) -> list[str]:
     return out
 
 
-def _sheet(name: str, rows: Iterable[Sequence[Any]], warnings: list[str]) -> ParsedSheet | None:
-    """The first non-empty row is the header; empty rows are skipped and not counted."""
+def _sheet(
+    name: str,
+    rows: Iterable[Sequence[Any]],
+    warnings: list[str],
+    limit: int = MAX_PREVIEW_ROWS,
+) -> ParsedSheet | None:
+    """The first non-empty row is the header; empty rows are skipped and not counted. At most
+    `limit` data rows are kept; all are counted."""
     headers: list[str] | None = None
     preview: list[dict[str, str]] = []
     count = 0
@@ -137,7 +147,7 @@ def _sheet(name: str, rows: Iterable[Sequence[Any]], warnings: list[str]) -> Par
         count += 1
         if any(c.strip() for c in cells[len(headers) :]):
             wide = True
-        if len(preview) < MAX_PREVIEW_ROWS:
+        if len(preview) < limit:
             preview.append({h: cells[i] if i < len(cells) else "" for i, h in enumerate(headers)})
     title = name[:255] or "Sheet"
     if headers is None:
@@ -145,17 +155,23 @@ def _sheet(name: str, rows: Iterable[Sequence[Any]], warnings: list[str]) -> Par
         return None
     if wide:
         warnings.append(f"{title}: cells right of the last header are ignored")
-    return ParsedSheet(name=title, headers=headers, rows=preview, row_count=count)
+    truncated = count > len(preview)
+    if truncated and limit > MAX_PREVIEW_ROWS:  # a short preview is expected; a cut table is not
+        warnings.append(f"{title}: {count} rows, only the first {limit} are returned")
+    return ParsedSheet(
+        name=title, headers=headers, rows=preview, row_count=count, truncated=truncated
+    )
 
 
-def _xlsx(filename: str, data: bytes) -> Sheets:
+def _xlsx(filename: str, data: bytes, limit: int = MAX_PREVIEW_ROWS) -> Sheets:
     if not zipfile.is_zipfile(io.BytesIO(data)):
         raise _corrupt("not an .xlsx workbook")
     book = open_workbook(filename, data)  # the import's 415/422 container checks
     warnings: list[str] = []
     try:
         sheets = [
-            _sheet(ws.title, ws.iter_rows(values_only=True), warnings) for ws in book.worksheets
+            _sheet(ws.title, ws.iter_rows(values_only=True), warnings, limit)
+            for ws in book.worksheets
         ]
     finally:
         book.close()
@@ -174,7 +190,7 @@ def _decode(data: bytes) -> str:
         ) from None
 
 
-def _csv(filename: str, data: bytes) -> Sheets:
+def _csv(filename: str, data: bytes, limit: int = MAX_PREVIEW_ROWS) -> Sheets:
     text = _decode(data)
     try:
         dialect: Any = csv.Sniffer().sniff(text[:_SNIFF_BYTES], delimiters=_DELIMITERS)
@@ -182,13 +198,14 @@ def _csv(filename: str, data: bytes) -> Sheets:
         dialect = csv.excel
     warnings: list[str] = []
     try:
-        sheet = _sheet(PurePath(filename).stem, csv.reader(io.StringIO(text), dialect), warnings)
+        rows = csv.reader(io.StringIO(text), dialect)
+        sheet = _sheet(PurePath(filename).stem, rows, warnings, limit)
     except csv.Error as exc:
         raise _corrupt(f"CSV: {exc}") from None
     return ([sheet] if sheet else []), warnings
 
 
-def _json(filename: str, data: bytes) -> Sheets:
+def _json(filename: str, data: bytes, limit: int = MAX_PREVIEW_ROWS) -> Sheets:
     try:
         doc = json.loads(_decode(data))
     except (ValueError, RecursionError):
@@ -206,7 +223,7 @@ def _json(filename: str, data: bytes) -> Sheets:
             raise _corrupt(f"{name}: every item must be an object")
         headers = list(dict.fromkeys(key for item in items for key in item))
         rows = [headers, *([_cell(item.get(h)) for h in headers] for item in items)]
-        if sheet := _sheet(name, rows, warnings):
+        if sheet := _sheet(name, rows, warnings, limit):
             sheets.append(sheet)
     return sheets, warnings
 
