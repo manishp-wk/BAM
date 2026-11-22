@@ -27,6 +27,7 @@ from sbam_contracts.masters_api import (
     MasterVersionCreate,
     RoutedMasterType,
 )
+from sbam_contracts.masters_parse import MasterFileParseResult
 from sbam_contracts.masters_scan import (
     MastersImportAccepted,
     MastersScanKind,
@@ -55,6 +56,7 @@ from sbam_api.masters import (
     ingestion,
     lists,
     models,
+    parse,
     scans,
     service,
 )
@@ -175,6 +177,24 @@ async def import_workbook(
         data,
         mode,
         project_id,
+    )
+
+
+@router.post("/admin/masters/parse")
+async def parse_file(
+    request: Request, file: UploadFile, user: Admin, session: Db
+) -> MasterFileParseResult:
+    """Headers, up to 50 rows and the row count of each sheet of an .xlsx, .csv or .json file, for
+    the column mapping of Add files / Import agents (#784); see `parse`. Read-only."""
+    data = await file.read(MAX_WORKBOOK_BYTES + 1)  # one byte over is enough to answer 413
+    return await asyncio.to_thread(
+        parse.parse_file,
+        session,
+        user,
+        request.app.state.settings,
+        backend(request),
+        file.filename or "",
+        data,
     )
 
 
