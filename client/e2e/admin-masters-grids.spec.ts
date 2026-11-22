@@ -38,7 +38,11 @@ const LAYOUT = {
       col("Location", "location"),
       col("Data Sources", "data_sources"),
     ]),
-    info("RULES", "Rules", [col("Rule ID", "rule_id"), col("Rule", "rule_type_description")]),
+    info("RULES", "Rules", [
+      col("Rule ID", "rule_id"),
+      col("Rule", "rule_type_description"),
+      col("Mapping", "mapping_enforcement"),
+    ]),
     info("AGENTS", "Agents", [
       col("Agent ID", "agent_id"),
       col("Agent Name", "agent_name"),
@@ -105,6 +109,12 @@ const seed = (): Row[] => [
     bullm_badge: "CREDIBLE",
   }),
   row("TOOLING", "TOOL-2", { tooling_id: "TOOL-2", tool_name: "Bridge", category: "MCP" }),
+  row("RULES", "RULE-1", {
+    rule_id: "RULE-1",
+    rule_type_description: "BOM scrub",
+    mapping_enforcement: "ORG-1 Skills: SK-01",
+  }),
+  row("RULES", "RULE-2", { rule_id: "RULE-2", rule_type_description: "Margin" }),
   row("AGENTS", "AG-01", { agent_id: "AG-01", agent_name: "Scout", kind: "Agent" }),
   row("AGENTS", "AS-01", { agent_id: "AS-01", agent_name: "Helper", kind: "Assistant" }),
 ];
@@ -214,7 +224,7 @@ test("mui4_t13 each master renders as an AG Grid with its columns, chips and lin
 
   await openTab(page, "Tool Factory");
   await expect(page.getByLabel("BuLLM CREDIBLE")).toBeVisible();
-  await page.getByRole("group", { name: "Category" }).getByText("MCP").click();
+  await page.getByRole("group", { name: "Tool Factory" }).getByText("MCP").click();
   await expect(cell(page, rowId(rows, "TOOL-2"), "tool_name")).toBeVisible();
   await expect(page.locator(`.ag-row[row-id$="${rowId(rows, "TOOL-1")}"]`)).toHaveCount(0);
   await page.getByText("Assistants", { exact: true }).click();
@@ -308,6 +318,7 @@ test("mui4_t21 mui_9_t15 search with facets; right-click Add 3 rows reveals them
   await page.getByRole("combobox", { name: "Search Organizations" }).fill("beta");
   await expect(page.getByText("1 of 2 rows")).toBeVisible();
   await page.getByRole("combobox", { name: "Search Organizations" }).fill("");
+  await page.keyboard.press("Escape"); // close the search panel
   await page.getByRole("combobox", { name: "Filter by Location" }).click();
   await page.locator(".ant-select-item-option", { hasText: "Pune" }).click();
   await page.keyboard.press("Escape"); // close the open list so it doesn't cover the toolbar
@@ -369,6 +380,82 @@ test("mui_9_t22 keyboard: Shift+F10 opens the row menu, arrows + Enter act, Esc 
   await expect(page.getByRole("menu", { name: "Column" })).toHaveText(
     "Fixed workbook column. Can't be deleted.",
   );
+});
+
+test("mui_9_t17 mui_9_t18 the column Sort/Filter popup and the search panel with highlights and reveal", async ({
+  page,
+}) => {
+  const { rows } = await fakeMasters(page);
+  await page.goto("/admin/masters/tenant");
+  await openTab(page, "Organizations");
+  await expect(page.getByText("2 rows · saved to BAM")).toBeVisible();
+  const header = page.locator('.ag-header-cell[col-id="location"]');
+  await header.hover();
+  await header
+    .locator(".ag-header-cell-filter-button, .ag-header-cell-menu-button")
+    .first()
+    .click();
+  const popup = page.locator(".sort-filter");
+  await expect(popup.getByRole("button", { name: "Sort A-Z" })).toBeVisible();
+  await expect(popup.getByLabel("Match type").locator("option")).toHaveCount(8);
+  await popup.getByLabel("Match type").selectOption("equals");
+  await popup.getByLabel("Filter").fill("PUNE");
+  await expect(page.locator(`.ag-row[row-id$="${rowId(rows, "ORG-2")}"]`)).toHaveCount(0);
+  await expect(cell(page, rowId(rows, "ORG-1"), "location")).toBeVisible();
+  await popup.getByLabel("Filter").fill("");
+  await popup.getByRole("button", { name: "Sort A-Z" }).click(); // Delhi before Pune
+  await page.keyboard.press("Escape");
+  await expect(page.locator('.ag-row[row-index="0"]').first()).toHaveAttribute(
+    "row-id",
+    new RegExp(rowId(rows, "ORG-2")),
+  );
+
+  const search = page.getByRole("combobox", { name: "Search Organizations" });
+  await search.click();
+  const panel = page.getByRole("listbox", { name: "Organizations search" });
+  await expect(panel.getByRole("group", { name: "Browse by field" })).toBeVisible();
+  await search.fill("acme");
+  await expect(panel.getByRole("option", { name: /Acme Corp/ })).toBeVisible();
+  await expect(cell(page, rowId(rows, "ORG-1"), "company_type").locator("mark.hit")).toHaveText(
+    "Acme",
+  );
+  await search.press("Enter");
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByText("1 of 2 rows")).toBeVisible();
+  await search.fill("");
+  await search.click();
+  await expect(
+    panel.getByRole("group", { name: "Recent searches" }).getByText("acme"),
+  ).toBeVisible();
+});
+
+test("mui_9_t19 Tool Factory toggle row A-Z with counts, Import pinned right; Organisations rules button", async ({
+  page,
+}) => {
+  const { rows } = await fakeMasters(page);
+  await page.goto("/admin/masters/tenant/tools");
+  const toggles = page.getByRole("group", { name: "Tool Factory" });
+  await expect(toggles.getByRole("button")).toHaveText(
+    [/^Agents\s*1$/, /^API\s*1$/, /^Assistants\s*1$/, /^MCP\s*1$/],
+    { timeout: 45_000 },
+  );
+  await expect(page.getByRole("radiogroup")).toHaveCount(0);
+  const importBox = await page.getByRole("button", { name: "Import", exact: true }).boundingBox();
+  const rowBox = await toggles.boundingBox();
+  expect(importBox!.x).toBeGreaterThan(rowBox!.x + rowBox!.width - 1);
+  await toggles.getByText("Assistants", { exact: true }).click();
+  await expect(cell(page, rowId(rows, "AS-01"), "agent_name")).toHaveText("Helper");
+  await expect(page.locator(`.ag-row[row-id$="${rowId(rows, "AG-01")}"]`)).toHaveCount(0);
+
+  await page.goto("/admin/masters/tenant/organization");
+  const org1 = cell(page, rowId(rows, "ORG-1"), "org_rules");
+  await expect(org1.getByRole("link", { name: "1 rule ›" })).toBeVisible({ timeout: 45_000 });
+  await expect(cell(page, rowId(rows, "ORG-2"), "org_rules").getByText("0 rules ›")).toBeVisible();
+  await org1.getByRole("link").click();
+  await expect(page).toHaveURL(/\/admin\/masters\/tenant\/rules\?org=ORG-1$/);
+  await expect(page.getByText("Organisation ORG-1")).toBeVisible({ timeout: 45_000 });
+  await expect(page.locator(`.ag-row[row-id$="${rowId(rows, "RULE-1")}"]`)).toHaveCount(1);
+  await expect(page.locator(`.ag-row[row-id$="${rowId(rows, "RULE-2")}"]`)).toHaveCount(0);
 });
 
 test("mui4_t22 the grid shows the problem+json detail when the list fails", async ({ page }) => {
@@ -448,4 +535,61 @@ test("mui4 screenshots: every grid, light, dark and 390 px (only with E2E_SHOTS)
   await shoot("light", "light", 1280);
   await shoot("dark", "dark", 1280);
   await shoot("390", "light", 390);
+});
+
+test("mui_9 pr3 screenshots: row menu, Sort/Filter, search panel, toggle row, org rules (only with E2E_SHOTS)", async ({
+  page,
+}) => {
+  const dir = process.env.E2E_SHOTS;
+  test.skip(!dir, "E2E_SHOTS names the folder");
+  test.setTimeout(600_000);
+  mkdirSync(dir!, { recursive: true });
+  const { rows } = await fakeMasters(page);
+  const shot = async (name: string) => {
+    await page.waitForTimeout(500); // the grid settles
+    await page.screenshot({ path: join(dir!, `${name}.png`) });
+  };
+  for (const theme of ["light", "dark"] as const)
+    for (const width of [1440, 390]) {
+      const tag = `${theme}-${width}`;
+      await page.addInitScript(
+        ([k, v]) => window.localStorage.setItem(k!, v!),
+        ["sbam-admin-theme", theme],
+      );
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/admin/masters/tenant/organization");
+      const org1 = cell(page, rowId(rows, "ORG-1"), "org_id");
+      await expect(org1).toBeVisible({ timeout: 45_000 });
+      await shot(`organisations-${tag}`);
+      await org1.click({ button: "right" });
+      await expect(page.getByRole("menu", { name: "Row ORG-1" })).toBeVisible();
+      await shot(`context-menu-${tag}`);
+      await page.keyboard.press("Escape");
+      const header = page.locator('.ag-header-cell[col-id="org_id"]');
+      await header.hover();
+      await header
+        .locator(".ag-header-cell-filter-button, .ag-header-cell-menu-button")
+        .first()
+        .click();
+      await expect(page.locator(".sort-filter")).toBeVisible();
+      await shot(`sort-filter-${tag}`);
+      await page.keyboard.press("Escape");
+      const search = page.getByRole("combobox", { name: "Search Organizations" });
+      await search.click();
+      await expect(page.getByRole("listbox", { name: "Organizations search" })).toBeVisible();
+      await shot(`search-panel-${tag}`);
+      await search.fill("acme");
+      await shot(`search-matches-${tag}`);
+      await page.keyboard.press("Escape");
+      await page.goto("/admin/masters/tenant/tools");
+      await expect(page.getByRole("group", { name: "Tool Factory" })).toBeVisible({
+        timeout: 45_000,
+      });
+      await shot(`tool-factory-${tag}`);
+      await page.getByRole("group", { name: "Tool Factory" }).getByText("Assistants").click();
+      await shot(`tool-factory-assistants-${tag}`);
+      await page.goto("/admin/masters/tenant/rules?org=ORG-1");
+      await expect(page.getByText("Organisation ORG-1")).toBeVisible({ timeout: 45_000 });
+      await shot(`rules-org-${tag}`);
+    }
 });

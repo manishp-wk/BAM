@@ -38,6 +38,14 @@ export const ruleSkills = (r: MasterEntry): string[] => [
   ]),
 ];
 
+/** A rule belongs to an org when the org id is a word of its mapping before "Skills:" (the sample's belongsToOrg). */
+export const ruleOfOrg = (r: MasterEntry, org: string): boolean =>
+  !!org.trim() &&
+  cellText(r.payload.mapping_enforcement)
+    .split(/Skills:/i)[0]!
+    .split(/[^\w-]+/)
+    .some((t) => t.toLowerCase() === org.trim().toLowerCase());
+
 export type MapNode = { id: string; name: string; rules: number };
 
 /** Skills in workflow order: follow each `N · Next` chain from the skills nothing points to. */

@@ -30,9 +30,11 @@ import { App, Button, Flex, Popconfirm, Tag, Tooltip } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useAdminTheme } from "@/components/shell/admin-theme";
+import { StatusPill } from "@/components/ui-kit";
 import type { MasterEntry, MasterTypeInfo } from "@/contracts";
 
 import { GridMenu, type MenuAt } from "./grid-menu";
+import { SortFilter } from "./sort-filter";
 import { CHIPS, isUrl, LINK_ONLY, chips, splitTopLevel, suppressEnter } from "./grid-tools";
 import { cellText, STATUS_COLOR } from "./masters-api";
 import { downloadTemplate, templateForField, type Template } from "./templates";
@@ -106,8 +108,32 @@ const CENTER = { display: "flex", alignItems: "center" };
 
 const rowId = (p: GetRowIdParams<MasterEntry>) => p.data.id;
 
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** The search words marked in a text (<mark class="hit">); the text stays text. */
+function Marked({ text, words }: { text: string; words: string[] }) {
+  if (!words.length) return <>{text}</>;
+  const parts = text.split(new RegExp(`(${words.map(escape).join("|")})`, "gi"));
+  return (
+    <>
+      {parts.map((part, i) =>
+        i % 2 ? (
+          <mark key={i} className="hit">
+            {part}
+          </mark>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
+}
+
 /** One item per line (splitTopLevel); an item that is a plain http(s) URL is a link, never javascript:. */
-function StackedCell({ value }: ICellRendererParams<MasterEntry>) {
+function StackedCell({
+  value,
+  words = [],
+}: ICellRendererParams<MasterEntry> & { words?: string[] }) {
   const items = splitTopLevel(cellText(value));
   if (!items.length) return <span style={{ opacity: 0.5 }}>—</span>;
   return (
@@ -116,14 +142,32 @@ function StackedCell({ value }: ICellRendererParams<MasterEntry>) {
         <span key={i}>
           {isUrl(item) ? (
             <a href={item.trim()} target="_blank" rel="noopener noreferrer">
-              {item}
+              <Marked text={item} words={words} />
             </a>
           ) : (
-            item
+            <Marked text={item} words={words} />
           )}
         </span>
       ))}
     </span>
+  );
+}
+
+/** An agent's Type as a pill: Internal, External (a stored "Third-party" too) or Proposed. */
+export const agentType = (text: string) =>
+  /third|external/i.test(text)
+    ? "External"
+    : /internal/i.test(text)
+      ? "Internal"
+      : /proposed/i.test(text)
+        ? "Proposed"
+        : text.trim();
+const TYPE_TONE = { Internal: "ok", External: "info", Proposed: "warn" } as const;
+function TypeCell({ value }: ICellRendererParams<MasterEntry>) {
+  const type = agentType(cellText(value));
+  if (!type) return <span style={{ opacity: 0.5 }}>—</span>;
+  return (
+    <StatusPill tone={TYPE_TONE[type as keyof typeof TYPE_TONE] ?? "muted"}>{type}</StatusPill>
   );
 }
 
@@ -260,7 +304,11 @@ function TemplateHeader(p: CustomInnerHeaderProps & { list: Template }) {
   );
 }
 
-export function columnDefs(info: MasterTypeInfo, narrow: boolean): ColDef<MasterEntry>[] {
+export function columnDefs(
+  info: MasterTypeInfo,
+  narrow: boolean,
+  words: string[] = [],
+): ColDef<MasterEntry>[] {
   const cols = info.columns.map((c, i): ColDef<MasterEntry> => {
     const isId = i === 0;
     const linkOnly = LINK_ONLY.has(c.field);
@@ -283,7 +331,6 @@ export function columnDefs(info: MasterTypeInfo, narrow: boolean): ColDef<Master
       wrapText: true,
       autoHeight: true,
       sortable: true, // B3
-      filter: true,
       resizable: true,
       editable: info.editable && !isId && !linkOnly, // the id is the stable key
       cellEditor: "agLargeTextCellEditor",
@@ -291,7 +338,17 @@ export function columnDefs(info: MasterTypeInfo, narrow: boolean): ColDef<Master
       cellEditorParams: { maxLength: 100_000, rows: 8, cols: 50 },
       suppressKeyboardEvent: editKey, // B2, B4
       cellStyle: isId || chipCell ? CENTER : undefined,
-      cellRenderer: isId ? IdCell : linkOnly ? LinkCell : chipCell ? ChipsCell : StackedCell,
+      cellRenderer: isId
+        ? IdCell
+        : info.master_type === "AGENTS" && c.field === "type"
+          ? TypeCell
+          : linkOnly
+            ? LinkCell
+            : chipCell
+              ? ChipsCell
+              : StackedCell,
+      cellRendererParams: { words },
+      filter: SortFilter,
       valueGetter: (p) => cellText(p.data?.payload[c.field]),
       tooltipValueGetter: (p) => cellText(p.value) || undefined,
     };
@@ -331,6 +388,8 @@ export default function MasterGrid({
   actions,
   singleClick = false,
   reveal = [],
+  highlight = "",
+  extraColumn,
 }: {
   info: MasterTypeInfo;
   rows: MasterEntry[];
@@ -338,6 +397,10 @@ export default function MasterGrid({
   singleClick?: boolean;
   /** Stable ids just added: the first one is scrolled into view and flashed once it is in the rows. */
   reveal?: string[];
+  /** The search, marked in the cells. */
+  highlight?: string;
+  /** One screen-only column after `after` (or last), e.g. the Organisations rules button. */
+  extraColumn?: { after: string; def: ColDef<MasterEntry> };
 }) {
   const api = useRef<GridApi<MasterEntry> | null>(null);
   useEffect(() => {
@@ -361,7 +424,14 @@ export default function MasterGrid({
     [actions.onDuplicate],
   );
   const narrow = useNarrow();
-  const columns = useMemo(() => columnDefs(info, narrow), [info, narrow]);
+  const words = useMemo(() => highlight.toLowerCase().split(/\s+/).filter(Boolean), [highlight]);
+  const columns = useMemo(() => {
+    const cols = columnDefs(info, narrow, words);
+    if (!extraColumn) return cols;
+    const at = cols.findIndex((c) => c.colId === extraColumn.after);
+    cols.splice(at < 0 ? cols.length : at + 1, 0, extraColumn.def);
+    return cols;
+  }, [info, narrow, words, extraColumn]);
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const openRowMenu = (e: CellContextMenuEvent<MasterEntry>) => {

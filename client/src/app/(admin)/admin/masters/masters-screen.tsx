@@ -3,14 +3,16 @@
 // One master per route segment (#972 PR 2): NAVIGATE holds the Masters tree, the workspace this master's grid.
 
 import { DownloadOutlined, FileExcelOutlined, UploadOutlined } from "@ant-design/icons";
-import { useCustom, useInvalidate } from "@refinedev/core";
+import { useCustom, useInvalidate, useList } from "@refinedev/core";
 import { App, Button } from "antd";
-import { useState } from "react";
+import type { ColDef } from "ag-grid-community";
+import Link from "next/link";
+import { useMemo, useState } from "react";
 
 import { PageHead } from "@/components/shell/page-head";
 import { ShellCrumbs, ShellNav } from "@/components/shell/nav-slot";
 import { ApiErrorState, EmptyState, LoadingState } from "@/components/ui-kit";
-import type { MasterType, MasterTypes } from "@/contracts";
+import type { MasterEntry, MasterType, MasterTypeInfo, MasterTypes } from "@/contracts";
 import type { ApiError } from "@/providers/data-provider";
 
 import { DocumentsPanel } from "./documents-panel";
@@ -19,13 +21,16 @@ import { ImportWizard } from "./import-wizard";
 import { MasterGridPanel } from "./master-grid-panel";
 import { MastersNav } from "./masters-nav";
 import { RulesEngine } from "./rules-engine";
+import { ruleOfOrg } from "./rules-tools";
 import { ToolFactory } from "./tool-factory";
 import {
+  cellText,
   download,
   entriesResource,
   LAYOUT_URL,
   MASTERS,
   SCREEN_TYPES,
+  scopeQuery,
   type MasterSlug,
 } from "./masters-api";
 
@@ -35,10 +40,13 @@ export function MastersScreen({
   master,
   projectId,
   projectName,
+  org,
 }: {
   master: MasterSlug;
   projectId?: string;
   projectName?: string;
+  /** ?org= on the rules route. */
+  org?: string;
 }) {
   const { message } = App.useApp();
   const [busy, setBusy] = useState<"export" | "template" | null>(null);
@@ -69,7 +77,7 @@ export function MastersScreen({
   };
 
   const missing = <EmptyState message={`${MASTERS[master]} is not set up for this tenant.`} />;
-  const org = infoOf("ORGANIZATION");
+  const orgInfo = infoOf("ORGANIZATION");
   const rules = infoOf("RULES");
   const skills = infoOf("SKILLS");
   const tools = infoOf("TOOLING");
@@ -82,12 +90,13 @@ export function MastersScreen({
       <ApiErrorState error={query.error ?? { statusCode: 500 }} onRetry={() => query.refetch()} />
     );
   else if (master === "organization")
-    body = org ? <MasterGridPanel info={org} projectId={projectId} /> : missing;
+    body = orgInfo ? <OrgPanel info={orgInfo} projectId={projectId} base={base} /> : missing;
   else if (master === "rules")
-    body = rules ? <RulesEngine info={rules} projectId={projectId} /> : missing;
+    body = rules ? <RulesEngine info={rules} projectId={projectId} org={org} /> : missing;
   else if (master === "skills")
     body = skills ? (
       <MasterGridPanel
+        key="skills"
         info={skills}
         projectId={projectId}
         singleClick
@@ -109,8 +118,8 @@ export function MastersScreen({
         missing
       );
 
-  const fixed = { organization: org, rules, skills, tools, documents: undefined }[master]?.columns
-    .length;
+  const fixed = { organization: orgInfo, rules, skills, tools, documents: undefined }[master]
+    ?.columns.length;
   return (
     <>
       <ShellCrumbs crumbs={[projectName ?? "Tenant masters", MASTERS[master]]} />
@@ -177,5 +186,58 @@ export function MastersScreen({
         />
       )}
     </>
+  );
+}
+
+/** Organisations with the sample's "N rules ›" column after Data Sources: it opens that org's rules. */
+function OrgPanel({
+  info,
+  projectId,
+  base,
+}: {
+  info: MasterTypeInfo;
+  projectId?: string;
+  base: string;
+}) {
+  const rules = useList<MasterEntry, ApiError>({
+    resource: entriesResource("RULES"),
+    pagination: { mode: "off" },
+    meta: { query: scopeQuery(projectId) },
+  });
+  const idField = info.columns[0]?.field ?? "org_id";
+  const extraColumn = useMemo(() => {
+    const all = rules.result.data ?? [];
+    const RulesLink = ({ data }: { data?: MasterEntry }) => {
+      const id = cellText(data?.payload[idField]).trim();
+      const n = id ? all.filter((r) => ruleOfOrg(r, id)).length : 0;
+      const text = `${n} ${n === 1 ? "rule" : "rules"} ›`;
+      return id ? (
+        <Link className="org-rules" href={`${base}/rules?org=${encodeURIComponent(id)}`}>
+          {text}
+        </Link>
+      ) : (
+        <Button size="small" disabled title="Add an Org ID first">
+          {text}
+        </Button>
+      );
+    };
+    return {
+      after: "data_sources",
+      def: {
+        colId: "org_rules",
+        headerName: "Rules",
+        width: 130,
+        sortable: false,
+        cellRenderer: RulesLink,
+      } satisfies ColDef<MasterEntry>,
+    };
+  }, [rules.result.data, idField, base]);
+  return (
+    <MasterGridPanel
+      key="organization"
+      info={info}
+      projectId={projectId}
+      extraColumn={extraColumn}
+    />
   );
 }

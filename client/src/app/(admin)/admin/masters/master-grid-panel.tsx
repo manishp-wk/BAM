@@ -2,7 +2,7 @@
 
 import { DownloadOutlined, PlusOutlined } from "@ant-design/icons";
 import { useCustomMutation, useInvalidate, useList } from "@refinedev/core";
-import { App, AutoComplete, Button, Flex, Select } from "antd";
+import { App, Button, Flex, Select } from "antd";
 import dynamic from "next/dynamic";
 import { useCallback, useMemo, useState } from "react";
 
@@ -11,13 +11,13 @@ import type { MasterEntry, MasterTypeInfo } from "@/contracts";
 import { dataProvider, ifMatch, type ApiError } from "@/providers/data-provider";
 
 import { EntryDrawer } from "./entry-drawer";
+import type MasterGridType from "./master-grid";
+import { GridSearch } from "./grid-search";
 import {
   facetValues,
   FACETS,
   matchesFacets,
   matchesSearch,
-  pushHistory,
-  readHistory,
   saveCsv,
   toCsv,
   type Facets,
@@ -46,6 +46,7 @@ export function MasterGridPanel({
   duplicate = false,
   label = info.tab,
   extra,
+  extraColumn,
   renderDrawer,
 }: {
   info: MasterTypeInfo;
@@ -56,6 +57,7 @@ export function MasterGridPanel({
   duplicate?: boolean;
   label?: string;
   extra?: React.ReactNode;
+  extraColumn?: React.ComponentProps<typeof MasterGridType>["extraColumn"];
   /** A master with its own editor (Rules, #784) replaces the generic entry drawer. */
   renderDrawer?: (d: {
     entryId?: string;
@@ -68,7 +70,6 @@ export function MasterGridPanel({
   const type = info.master_type;
   const resource = entriesResource(type);
   const [search, setSearch] = useState("");
-  const [history, setHistory] = useState<string[]>(() => readHistory(type));
   const [facets, setFacets] = useState<Facets>({});
   const [drawer, setDrawer] = useState<{ id?: string } | null>(null);
   const [selected, setSelected] = useState<MasterEntry[]>([]);
@@ -282,16 +283,14 @@ export function MasterGridPanel({
     );
 
   const searchBox = (
-    <AutoComplete
-      allowClear
-      style={{ flex: "1 1 200px", minWidth: 0, maxWidth: 340 }}
-      value={search}
-      options={history.map((h) => ({ value: h }))}
-      onChange={setSearch}
-      onSelect={setSearch}
-      placeholder={`Search ${label}...`}
-      aria-label={`Search ${label}`}
-      onBlur={() => setHistory(pushHistory(type, search))}
+    <GridSearch
+      type={type}
+      label={label}
+      rows={all}
+      columns={info.columns}
+      query={search}
+      onQuery={setSearch}
+      onReveal={(e) => setReveal([e.stable_id])}
     />
   );
   return (
@@ -340,6 +339,8 @@ export function MasterGridPanel({
           actions={gridActions}
           singleClick={singleClick}
           reveal={reveal}
+          highlight={search}
+          extraColumn={extraColumn}
         />
       ) : (
         <EmptyState message={`No ${label} entries match your search.`} />

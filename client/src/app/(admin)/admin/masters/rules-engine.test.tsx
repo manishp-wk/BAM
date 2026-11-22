@@ -96,6 +96,29 @@ describe("MUI-5 Rules Engine", () => {
     expect(screen.getByText("1 of 1 rows")).toBeDefined();
   });
 
+  test("mui_9 rules opened from an organisation (?org=) show only that org's rules, and the tag clears it", async () => {
+    const mapped = (r: MasterEntry, mapping: string) => ({
+      ...r,
+      payload: { ...r.payload, mapping_enforcement: mapping },
+    });
+    fakeApi({
+      ...base,
+      [LIST]: {
+        body: {
+          items: [
+            mapped(R1, "ORG-1, ORG-2 Skills: SK-01"),
+            mapped(R2, "ORG-2 Skills: SK-02 ORG-1"), // ORG-1 after Skills: is a skill note, not the org
+          ],
+        },
+      },
+    });
+    renderWithRefine(<RulesEngine info={RULES} org="org-1" />);
+    expect(await screen.findByText("RULE-1")).toBeDefined();
+    expect(screen.queryByText("RULE-2")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Show every org"));
+    expect(await screen.findByText("RULE-2")).toBeDefined();
+  });
+
   test("mui5_t07 empty, error with the problem detail, and forbidden", async () => {
     fakeApi({ ...base, [LIST]: { body: { items: [] } } });
     const a = renderWithRefine(<RulesEngine info={RULES} />);
