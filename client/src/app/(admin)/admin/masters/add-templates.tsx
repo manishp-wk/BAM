@@ -345,6 +345,9 @@ export function TemplateUpload({ onClose }: { onClose: () => void }) {
           <span>List</span>
           <Select
             aria-label="List"
+            // No slide-up: mid-animation the options have no size, so a click falls through to the preview
+            // table below (CI's mui5_t38). The list opens in place, above the dialog (z-index 1150 > 1000).
+            transitionName=""
             value={key}
             disabled={busy}
             options={TEMPLATES.map((t) => ({ value: t.key, label: t.label }))}
