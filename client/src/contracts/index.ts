@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:8abdf386c4a95c1465c718f6e4e2b16106dee5cba7658c775259c894ecb31656
+// source-sha256:0a580d0720096aa637be33df39136259beca515eb367017c31eec88cff43f404
 
 /**
  * Stable machine-readable error codes. Add new codes here; never rename or reuse one.
@@ -4770,7 +4770,7 @@ export interface ParsedSheet {
   name: string;
   headers: string[];
   /**
-   * @maxItems 50
+   * @maxItems 5000
    */
   rows: {
     [k: string]: string | undefined;
@@ -4779,6 +4779,10 @@ export interface ParsedSheet {
    * Data rows in the sheet, not only `rows`
    */
   row_count: number;
+  /**
+   * `row_count` is more than `rows`: the sheet was not sent in full
+   */
+  truncated?: boolean;
 }
 /**
  * `202 Accepted` body of the two masters upload routes when the client asked to respond
