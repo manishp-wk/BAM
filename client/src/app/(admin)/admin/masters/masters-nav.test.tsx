@@ -5,6 +5,8 @@ import { fakeApi, renderWithRefine } from "../projects/test-harness";
 import { MastersNav } from "./masters-nav";
 import { entry, LAYOUT } from "./test-fixtures";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+
 afterEach(() => vi.unstubAllGlobals());
 
 const rows = (n: number) => ({
@@ -76,16 +78,11 @@ describe("Admin Masters NAVIGATE (#972 PR 2)", () => {
     );
   });
 
-  test("mui_9_t13 Add files opens the #784 flow; Add templates the coming-in-#784 dialog", async () => {
+  test("mui_9_t13 Add files and Add templates open the #784 flows", async () => {
     render();
     fireEvent.click(screen.getByRole("button", { name: "Add files" }));
-    expect(await screen.findByText("Choose files")).toBeDefined(); // the Source step (#784 part 2)
+    expect(await screen.findByText("Choose files")).toBeDefined(); // Add files, part 2
     fireEvent.click(screen.getByRole("button", { name: "Add templates" }));
-    // antd gives every test modal the same aria-labelledby id, so find the dialog by its text
-    const text = await screen.findByText("Add templates is coming in #784 part 3/4.", {
-      exact: false,
-    });
-    const dialog = text.closest<HTMLElement>("[role=dialog]")!;
-    expect(within(dialog).getByRole("link").getAttribute("href")).toContain("/issues/784");
+    expect(await screen.findByText("BuLLM Recommended templates")).toBeDefined(); // part 3
   });
 });

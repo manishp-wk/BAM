@@ -7,6 +7,7 @@
 import {
   CopyOutlined,
   DeleteOutlined,
+  DownloadOutlined,
   EditOutlined,
   SafetyCertificateFilled,
 } from "@ant-design/icons";
@@ -21,8 +22,8 @@ import {
   type ICellRendererParams,
   type SuppressKeyboardEventParams,
 } from "ag-grid-community";
-import { AgGridReact } from "ag-grid-react";
-import { Button, Flex, Popconfirm, Tag, Tooltip } from "antd";
+import { AgGridReact, type CustomInnerHeaderProps } from "ag-grid-react";
+import { App, Button, Flex, Popconfirm, Tag, Tooltip } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useAdminTheme } from "@/components/shell/admin-theme";
@@ -30,6 +31,7 @@ import type { MasterEntry, MasterTypeInfo } from "@/contracts";
 
 import { CHIPS, isUrl, LINK_ONLY, chips, suppressEnter } from "./grid-tools";
 import { cellText, STATUS_COLOR } from "./masters-api";
+import { downloadTemplate, templateForField, type Template } from "./templates";
 
 ModuleRegistry.registerModules([AllCommunityModule]);
 
@@ -193,11 +195,48 @@ function ActionsCell({ data, context }: ICellRendererParams<MasterEntry, unknown
   );
 }
 
-function columnDefs(info: MasterTypeInfo, narrow: boolean): ColDef<MasterEntry>[] {
+/**
+ * An Organisation column filled by a template list (#784 part 3): its name plus a download of that list as CSV,
+ * with the current rows. It is the inner header, so sort, resize and the keyboard stay AG Grid's own.
+ */
+function TemplateHeader(p: CustomInnerHeaderProps & { list: Template }) {
+  const { message } = App.useApp();
+  const label = `Download the ${p.list.label} template (CSV) with its current rows`;
+  return (
+    <span className="tpl-header">
+      <span className="tpl-header-name">{p.displayName}</span>
+      <button
+        type="button"
+        className="tpl-download"
+        title={label}
+        aria-label={label}
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation(); // not a sort click
+          downloadTemplate(p.list).catch((err: { message?: string }) =>
+            message.error(err.message ?? "The template could not be downloaded"),
+          );
+        }}
+      >
+        <DownloadOutlined />
+      </button>
+    </span>
+  );
+}
+
+export function columnDefs(info: MasterTypeInfo, narrow: boolean): ColDef<MasterEntry>[] {
   const cols = info.columns.map((c, i): ColDef<MasterEntry> => {
     const isId = i === 0;
     const linkOnly = LINK_ONLY.has(c.field);
+    const template = info.master_type === "ORGANIZATION" ? templateForField(c.field) : undefined;
     return {
+      ...(template && {
+        // not "template": that key is AG Grid's own HTML header template
+        headerComponentParams: {
+          innerHeaderComponent: TemplateHeader,
+          innerHeaderComponentParams: { list: template },
+        },
+      }),
       colId: c.field,
       headerName: c.header,
       headerTooltip: c.description || undefined,
