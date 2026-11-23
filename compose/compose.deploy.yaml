@@ -28,7 +28,7 @@ x-wrapper: &wrapper ["/bin/sh", "/sbam/with-secrets.sh"]
 x-api-command: &server-command
   - sh
   - -c
-  - if [ "$$SBAM_ROLE" = api ]; then exec uvicorn sbam_api.main:create_app --factory --host 0.0.0.0 --port 8000; else exec python -m sbam_workers.bootstrap; fi
+  - if [ "$$SBAM_ROLE" = api ]; then exec python -m sbam_api.serve; else exec python -m sbam_workers.bootstrap; fi
 
 # Shared by the six workers. `!reset` is NOT honoured when it arrives through an alias or a merge
 # key, so each worker below restates `build: !reset null` and `DATABASE_URL: !reset null` itself.

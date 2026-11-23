@@ -73,7 +73,7 @@ COPY --chown=10001:10001 server/ ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --package "${PACKAGE}"
 USER 10001:10001
-CMD ["sh", "-c", "if [ \"$SBAM_ROLE\" = api ]; then exec uvicorn sbam_api.main:create_app --factory --host 0.0.0.0 --port 8000 --reload --reload-dir /app/server; else exec python -m sbam_workers.bootstrap; fi"]
+CMD ["sh", "-c", "if [ \"$SBAM_ROLE\" = api ]; then exec python -m sbam_api.serve --reload /app/server; else exec python -m sbam_workers.bootstrap; fi"]
 
 # --- prod: code baked in, no dev tools, non-editable install ----------------------------------------
 FROM base AS prod
@@ -85,4 +85,4 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 USER 10001:10001
 EXPOSE 8000
 # api: the FastAPI app (#34). worker: the Temporal bootstrap (#40); queues from $SBAM_QUEUES.
-CMD ["sh", "-c", "if [ \"$SBAM_ROLE\" = api ]; then exec uvicorn sbam_api.main:create_app --factory --host 0.0.0.0 --port 8000; else exec python -m sbam_workers.bootstrap; fi"]
+CMD ["sh", "-c", "if [ \"$SBAM_ROLE\" = api ]; then exec python -m sbam_api.serve; else exec python -m sbam_workers.bootstrap; fi"]

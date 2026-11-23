@@ -2,8 +2,9 @@
 
 Resumable uploads for the FDE portal. tusd stores the bytes in `storage/uploads/<upload id>` and
 calls two **file hooks** in [`hooks/`](hooks): `pre-create` (before the upload exists) and
-`post-finish` (once it is complete). Each hook posts tusd's event to the API at
-`/api/v1/internal/tusd/hooks` with the `X-Tusd-Hook-Secret` header (`TUSD_HOOK_SECRET`) and prints
+`post-finish` (once it is complete). Each hook posts tusd's event to the API's internal listener at
+`http://sbam-api:8001/api/v1/internal/tusd/hooks` (never published: the published port answers 404 for
+`/internal/*`, #219) with the `X-Tusd-Hook-Secret` header (`TUSD_HOOK_SECRET`) and prints
 the API's answer, which is tusd's hook response. Why file hooks: tusd cannot add a fixed header to
 its HTTP hooks, so a small script carries the secret.
 
