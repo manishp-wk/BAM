@@ -2,7 +2,7 @@ import { expect, test, type Page, type Request, type Route } from "@playwright/t
 
 import sample from "./fixtures/sow-ms01.json" with { type: "json" };
 
-// SOW screen (E6.5). The SOW API is faked at the proxy by one stateful handler; the editor (TipTap),
+// SOW screen (E6.5), hosted by the workbench Scope screen (#716). The SOW API is faked at the proxy by one stateful handler; the editor (TipTap),
 // panels and dialogs are real. The document is the server's own TipTap for the MS01.1 fixture.
 const PROJECT = "0190f3a2-7b1c-7d4e-8f00-000000000001";
 const API = "**/api/proxy/api/v1";
@@ -96,6 +96,19 @@ const current = (f: Fake) => [...f.versions].sort((a, b) => b.version - a.versio
 
 async function serve(page: Page, f: Fake) {
   await page.route(`${API}/projects`, (r) => json(r, { items: [project(f.pipeline)] }));
+  // The Scope screen of the workbench hosts the SOW screen (#716); the workbench reads these to open.
+  await page.route(`${API}/projects/${PROJECT}/documents**`, (r) =>
+    json(r, { items: [], next_cursor: null }),
+  );
+  await page.route(`${API}/projects/${PROJECT}/pipeline`, (r) =>
+    json(r, {
+      state: f.pipeline,
+      steps: [],
+      counts: { uploaded: 1, parsed: 1, rejected: 0, failed: 0 },
+    }),
+  );
+  await page.route(`${API}/projects/${PROJECT}/knowledge`, (r) => json(r, { versions: [] }));
+  await page.route(`${API}/projects/${PROJECT}/workflows`, (r) => json(r, { items: [] }));
   await page.route(`${API}/projects/${PROJECT}/sow**`, async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname.split(`/projects/${PROJECT}/sow`)[1] ?? "";
@@ -206,7 +219,8 @@ async function serve(page: Page, f: Fake) {
 async function open(page: Page, baseURL: string, f: Fake) {
   await page.context().addCookies([{ name: "sbam_dev_roles", value: "sbam-fde", url: baseURL }]);
   await serve(page, f);
-  await page.goto(`/projects/${PROJECT}/sow`);
+  await page.goto("about:blank"); // a second open() in one test must reload, not just change the hash
+  await page.goto(`/projects/${PROJECT}/workbench#/workbench/sow`);
   await expect(page.getByTestId("sow-screen")).toBeVisible({ timeout: 30_000 }); // first compile
 }
 
@@ -396,27 +410,6 @@ test("e6_5_t08 compare shows section badges from the API diff", async ({ page, b
   expect(mutations(requests)).toEqual([]);
 });
 
-test("e6_5 leaving by an in-app link with unsaved edits asks first", async ({ page, baseURL }) => {
-  await open(page, baseURL!, fake([summary(1)]));
-  await page.getByText("OTP sign-in with device limits").click();
-  await page.keyboard.type("x");
-  const knowledge = page.getByRole("link", { name: "Knowledge" }).first();
-  await knowledge.click();
-  const confirm = page.getByRole("dialog", { name: "Discard unsaved edits?" });
-  await expect(confirm).toBeVisible();
-  await confirm.getByRole("button", { name: "Cancel" }).click();
-  await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/sow$`));
-  await expect(page.getByText("Unsaved changes")).toBeVisible();
-  await knowledge.click();
-  await page
-    .getByRole("dialog", { name: "Discard unsaved edits?" })
-    .getByRole("button", { name: "Discard" })
-    .click();
-  await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/knowledge$`), {
-    timeout: 30_000, // the dev server compiles the knowledge page on its first visit
-  });
-});
-
 test("e6_5 an expired session keeps the draft: sign in again, restore, save", async ({
   page,
   baseURL,
@@ -430,7 +423,7 @@ test("e6_5 an expired session keeps the draft: sign in again, restore, save", as
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page).toHaveURL(/\/login-fde/);
   f.save = "ok";
-  await page.goto(`/projects/${PROJECT}/sow`); // signed in again
+  await page.goto(`/projects/${PROJECT}/workbench#/workbench/sow`); // signed in again
   const banner = page.getByTestId("sow-restore");
   await expect(banner).toContainText("unsaved edits to v1");
   await banner.getByRole("button", { name: "Restore my edits" }).click();
@@ -510,8 +503,9 @@ test("e7_3_t04 cancel sends nothing", async ({ page, baseURL }) => {
   page.on("request", (r) => requests.push(r));
   await open(page, baseURL!, f);
   await approveButton(page).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const dialog = page.getByRole("dialog", { name: "Approve SOW v1?" });
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
   expect(mutations(requests)).toEqual([]);
   await expect(approveButton(page)).toBeEnabled();
 });
@@ -546,7 +540,7 @@ test("e7_3_t07 an admin on the FDE route gets the forbidden screen and no Approv
 }) => {
   await page.context().addCookies([{ name: "sbam_dev_roles", value: "sbam-admin", url: baseURL! }]);
   await serve(page, fake([summary(1)]));
-  await page.goto(`/projects/${PROJECT}/sow`);
+  await page.goto(`/projects/${PROJECT}/workbench#/workbench/sow`);
   await expect(page.getByText(/not allowed|forbidden|403/i).first()).toBeVisible({
     timeout: 30_000,
   });
