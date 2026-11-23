@@ -19,6 +19,11 @@
 // knowledge build is this run's. `seed/perf_seed.py --stage project` makes one; setup() aborts
 // otherwise.
 //
+// KNOWLEDGE=1 opts in to step 4's knowledge build. Without it T05 ends once every document is
+// PARSED: a real knowledge build of 300 MB of text runs Cognee on a paid model (the 2026-11-23
+// laptop re-run had to be cancelled to cap the spend), so run it only on the LLM mock stack or on the
+// perf VM with LLM budgets set.
+//
 // The run id that names the files comes from setup(), once: module code runs per VU, so a
 // Date.now() there gave every VU its own names and the settle VU looked for files nobody uploaded.
 // TUS_URL overrides the tus endpoint the API hands out (the API's TUSD_PUBLIC_URL may be a browser URL).
@@ -39,6 +44,8 @@ import { TARGETS, commonThresholds } from "../lib/targets.js";
 
 guard(["PROJECT_ID"]);
 
+/** Step 4 (pipeline/start + knowledge READY) only with -e KNOWLEDGE=1: it spends real LLM money. */
+export const KNOWLEDGE = __ENV.KNOWLEDGE === "1";
 const FILES = Number(__ENV.FILES || TARGETS.ingestFiles);
 const BYTES = Number(__ENV.FILE_BYTES || TARGETS.ingestFileBytes);
 const uploaded = new Rate("ingest_upload_ok");
@@ -143,7 +150,7 @@ function startProcessing() {
   return check(res, { "pipeline/start 202": (r) => r.status === 202 });
 }
 
-function settle(started, run) {
+export function settle(started, run) {
   const deadline = Date.now() + TARGETS.ingestSettleSeconds * 1000;
   const mine = new Set(Array.from({ length: FILES }, (_, i) => nameOf(run, i)));
   let docs = [];
@@ -156,6 +163,9 @@ function settle(started, run) {
   }
   for (const name of mine) parsed.add(docs.some((d) => d.title === name && d.state === "PARSED"));
   parsedAfter.add((Date.now() - started) / 1000);
+  if (!KNOWLEDGE) {
+    return console.log("T05: documents settled; knowledge build skipped (set -e KNOWLEDGE=1 to run it)");
+  }
   if (!startProcessing()) return console.error("pipeline/start refused: no knowledge build");
 
   while (Date.now() < deadline) {

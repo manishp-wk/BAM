@@ -11,7 +11,7 @@ import { pathToFileURL } from "node:url";
 
 const stub = `
 const fn = () => ({});
-export default { get: (url) => (globalThis.__GET ? globalThis.__GET(url) : {}), post: fn, patch: fn, batch: () => [], CookieJar: class {},
+export default { get: (url) => (globalThis.__GET ? globalThis.__GET(url) : {}), post: (url) => { (globalThis.__POSTS ||= []).push(url); return { status: 202 }; }, patch: fn, batch: () => [], CookieJar: class {},
   expectedStatuses: (...s) => s, randomBytes: () => new ArrayBuffer(8), sha256: () => "", hexEncode: () => "", b64encode: () => "",
   test: { abort(msg) { throw new Error("aborted: " + msg); } }, vu: {}, scenario: {} };
 export const check = () => true, sleep = () => {};
@@ -76,7 +76,28 @@ globalThis.__GET = project((url) => ({ items: [], versions: url.endsWith("/knowl
 assert.throws(() => settleVu.setup(), /already has knowledge/);
 globalThis.__GET = project((url) => ({ items: url.endsWith("/workflows") ? [{}] : [], versions: [] }));
 assert.throws(() => settleVu.setup(), /already has a workflow/);
+
+// KNOWLEDGE gate (2026-11-23 re-run: a real knowledge build of 300 MB had to be cancelled to cap the
+// LLM spend): without -e KNOWLEDGE=1, T05 stops once all 20 are PARSED and never calls pipeline/start.
+const settled = (run) => (url) => ({
+  status: 200,
+  json: () =>
+    url.endsWith("/knowledge")
+      ? { versions: [{ status: "READY" }] }
+      : { items: Array.from({ length: 20 }, (_, i) => ({ title: settleVu.nameOf(run, i), state: "PARSED" })) },
+});
+globalThis.__GET = settled(data.run);
+globalThis.__POSTS = [];
+assert.equal(settleVu.KNOWLEDGE, false);
+settleVu.settle(Date.now(), data.run);
+assert.deepEqual(globalThis.__POSTS, []);
+const withKnowledge = await load("t05-ingestion.js", { ...ENV, KNOWLEDGE: "1" });
+assert.equal(withKnowledge.KNOWLEDGE, true);
+withKnowledge.settle(Date.now(), data.run);
+assert.ok(globalThis.__POSTS.some((u) => u.endsWith("/pipeline/start")));
+delete globalThis.__POSTS;
 delete globalThis.__GET;
+console.log("init_check: OK t05 starts the knowledge build only with KNOWLEDGE=1");
 console.log("init_check: OK t05 names come from setup(); setup refuses a project with knowledge or a workflow");
 
 const t03 = await load("t03-t04-parallel-builds.js", ENV);
