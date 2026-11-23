@@ -85,11 +85,22 @@ def _read_only(path: str) -> ApiError:
     )
 
 
-def editable_workflow(session: Session, ctx: TenantContext, workflow_id: uuid.UUID) -> Workflow:
+def editable_workflow(
+    session: Session, ctx: TenantContext, workflow_id: uuid.UUID, sub_id: uuid.UUID | None = None
+) -> Workflow:
+    """The Workflow, if its breakdown may be edited now. `sub_id`: a Sub-Skill an open PATCH
+    reopened (#990) may also be edited while the Workflow is BUILDING for that patch."""
     workflow: Workflow | None = WorkflowRepository(session, ctx).get(workflow_id)
     if workflow is None:
         raise not_found()
     state = WorkflowState(workflow.state)
+    if state is WorkflowState.BUILDING and sub_id is not None:
+        # Imported here: versioning imports the isatvon package.
+        from sbam_api.versioning.patch_generate import open_patch
+
+        found = open_patch(session, ctx, workflow)
+        if found is not None and sub_id in found[1]:
+            return workflow
     if state is WorkflowState.FROZEN:
         raise ApiError(
             423, ErrorCode.WORKFLOW_FROZEN, "Workflow frozen", "Create a new version to change it."
@@ -245,7 +256,7 @@ def edit_sub_skill(
     if_match: str | None,
 ) -> SubSkill:
     ctx = user.context(project_id)
-    editable_workflow(session, ctx, workflow_id)
+    editable_workflow(session, ctx, workflow_id, sub_id)
     sub = _lock_sub_skill(session, ctx, sub_id, renumbers=patch.order is not None)
     if sub is None or sub.workflow_id != workflow_id:
         raise not_found()
