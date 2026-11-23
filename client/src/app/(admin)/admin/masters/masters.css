@@ -264,3 +264,132 @@
     margin-left: 0;
   }
 }
+
+/* Add files (#784 part 2). Grid and wrapping text only, no absolute layout: nothing in step 1 overlaps (B6). */
+.af-step {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.af-step p {
+  margin: 0;
+}
+.af-kicker {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.af-sources {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+}
+.af-source {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.af-source:hover,
+.af-source:focus-within {
+  border-color: var(--accent-txt);
+}
+.af-source:focus-within {
+  box-shadow: var(--focus);
+}
+.af-source span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.af-source[aria-disabled="true"] {
+  cursor: not-allowed;
+  background: var(--surface-2);
+  color: var(--muted);
+  border-style: dashed;
+}
+.af-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.af-note,
+.af-meta {
+  font-size: 12px;
+  color: var(--muted);
+}
+.af-files,
+.af-allows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 280px;
+  overflow: auto;
+}
+.af-allows {
+  padding-left: 18px;
+  list-style: disc;
+}
+.af-files li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.af-path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.af-summary {
+  font-weight: 600;
+}
+.af-table {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.af-table header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.af-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+  gap: 8px 12px;
+}
+.af-columns label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  min-width: 0;
+}
+.af-outcome {
+  font-size: 12px;
+}
+.af-outcome ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
