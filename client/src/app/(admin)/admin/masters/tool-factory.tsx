@@ -1,8 +1,8 @@
 "use client";
 
+import { IconChevronRight } from "@tabler/icons-react";
 import { useList } from "@refinedev/core";
-import { Flex, Segmented, Tag } from "antd";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import type { MasterEntry, MasterTypeInfo } from "@/contracts";
 import type { ApiError } from "@/providers/data-provider";
@@ -12,12 +12,15 @@ import { ImportButton } from "./import-rows";
 import { MasterGridPanel } from "./master-grid-panel";
 import { cellText, entriesResource, scopeQuery } from "./masters-api";
 
-type View = "Tools" | "Agents" | "Assistants";
-const KIND: Record<"Agents" | "Assistants", string> = { Agents: "Agent", Assistants: "Assistant" };
+const KINDS = { Agents: "Agent", Assistants: "Assistant" } as const;
+type KindToggle = keyof typeof KINDS;
+const isKind = (t: string): t is KindToggle => t in KINDS;
+const kindOf = (e: MasterEntry) => cellText(e.payload.kind) || "Agent";
 
 /**
- * Tool Factory (#783): the Tooling master with A-Z category toggles and the BuLLM seal on its id,
- * plus the Agents master as two views, Agents and Assistants (its `kind`).
+ * Tool Factory (#783, #972 PR 3 after the approved toggle row): one A-Z row of toggles with counts. Agents and
+ * Assistants show the Agents master by its `kind`; every other toggle is a Tooling category. The two groups
+ * don't mix: picking one clears the other. Import (#784) is pinned right of the row.
  */
 export function ToolFactory({
   tools,
@@ -28,86 +31,98 @@ export function ToolFactory({
   agents?: MasterTypeInfo;
   projectId?: string;
 }) {
-  const [view, setView] = useState<View>("Tools");
   const [picked, setPicked] = useState<string[]>([]);
-  const { result } = useList<MasterEntry, ApiError>({
+  const row = useRef<HTMLDivElement>(null);
+  const query = { pagination: { mode: "off" as const }, meta: { query: scopeQuery(projectId) } };
+  const tooling = useList<MasterEntry, ApiError>({
     resource: entriesResource("TOOLING"),
-    pagination: { mode: "off" },
-    meta: { query: scopeQuery(projectId) },
+    ...query,
   });
-  const categories = useMemo(
-    () =>
-      [...new Set((result.data ?? []).flatMap((e) => chips(cellText(e.payload.category))))].sort(
-        (a, b) => a.localeCompare(b),
-      ),
-    [result.data],
-  );
+  const agentRows = useList<MasterEntry, ApiError>({
+    resource: entriesResource("AGENTS"),
+    ...query,
+    queryOptions: { enabled: !!agents },
+  });
+
+  const toggles = useMemo(() => {
+    const counts = new Map<string, number>();
+    if (tools)
+      for (const e of tooling.result.data ?? [])
+        for (const c of chips(cellText(e.payload.category)))
+          counts.set(c, (counts.get(c) ?? 0) + 1);
+    if (agents)
+      for (const [toggle, kind] of Object.entries(KINDS))
+        counts.set(toggle, (agentRows.result.data ?? []).filter((e) => kindOf(e) === kind).length);
+    return [...counts].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [tools, agents, tooling.result.data, agentRows.result.data]);
+
+  const kinds = picked.filter(isKind);
+  const showAgents = !!agents && (kinds.length > 0 || !tools);
+  const toggle = (t: string) =>
+    setPicked(
+      (p) =>
+        p.includes(t) ? p.filter((x) => x !== t) : [...p.filter((x) => isKind(x) === isKind(t)), t], // a kind clears categories, and back
+    );
   const toolFilter = useMemo(
     () => (e: MasterEntry) =>
       !picked.length || chips(cellText(e.payload.category)).some((c) => picked.includes(c)),
     [picked],
   );
   const kindFilter = useMemo(
-    () => (e: MasterEntry) =>
-      (cellText(e.payload.kind) || "Agent") ===
-      KIND[view === "Assistants" ? "Assistants" : "Agents"],
-    [view],
+    () => (e: MasterEntry) => !kinds.length || kinds.some((k) => KINDS[k] === kindOf(e)),
+    [kinds],
   );
-  const options = [tools && "Tools", agents && "Agents", agents && "Assistants"].filter(
-    (v): v is View => !!v,
-  );
-  const toggles = (
-    <Flex gap={6} wrap role="group" aria-label="Category" style={{ margin: "4px 0 12px" }}>
-      {categories.map((c) => {
-        const on = picked.includes(c);
-        return (
-          <Tag.CheckableTag
-            key={c}
-            style={{ border: "1px solid var(--sbam-grid-line, #e5e7eb)", margin: 0 }}
-            checked={on}
-            aria-pressed={on}
-            onChange={(next) => setPicked((s) => (next ? [...s, c] : s.filter((x) => x !== c)))}
-          >
-            {c}
-          </Tag.CheckableTag>
-        );
-      })}
-    </Flex>
-  );
+  const single = kinds.length === 1 ? kinds[0] : undefined;
+
   return (
     <>
-      {/* ponytail: Import sits right of the switch until #972 PR 3 builds the toggle row */}
-      <Flex gap={8} wrap align="center" style={{ marginTop: 16 }}>
-        <Segmented<View>
-          options={options}
-          value={options.includes(view) ? view : options[0]}
-          onChange={setView}
-        />
+      <div className="kind-row">
+        <div ref={row} className="kind-seg" role="group" aria-label="Tool Factory">
+          {toggles.map(([t, n]) => (
+            <button
+              key={t}
+              type="button"
+              aria-pressed={picked.includes(t)}
+              className={picked.includes(t) ? "on" : ""}
+              onClick={() => toggle(t)}
+            >
+              <span>{t}</span>
+              <small>{n}</small>
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="kind-more"
+          aria-label="Scroll the toggles"
+          onClick={() => row.current?.scrollBy({ left: 240, behavior: "smooth" })}
+        >
+          <IconChevronRight size={16} aria-hidden />
+        </button>
         {agents && (
           <ImportButton
             master="AGENTS"
-            kind={view === "Assistants" ? "Assistant" : "Agent"}
+            kind={single === "Assistants" ? "Assistant" : "Agent"}
             projectId={projectId}
           />
         )}
-      </Flex>
-      {view === "Tools" && tools ? (
+      </div>
+      {showAgents && agents ? (
+        <MasterGridPanel
+          key={`agents-${kinds.join("+")}`}
+          info={agents}
+          projectId={projectId}
+          rowFilter={kindFilter}
+          defaults={{ kind: single ? KINDS[single] : "Agent" }}
+          label={single ?? "Agents and Assistants"}
+        />
+      ) : tools ? (
         <MasterGridPanel
           key="tools"
           info={tools}
           projectId={projectId}
           rowFilter={toolFilter}
           label="Tools"
-          extra={categories.length ? toggles : undefined}
-        />
-      ) : agents ? (
-        <MasterGridPanel
-          key={view}
-          info={agents}
-          projectId={projectId}
-          rowFilter={kindFilter}
-          defaults={{ kind: view === "Assistants" ? "Assistant" : "Agent" }}
-          label={view}
         />
       ) : null}
     </>

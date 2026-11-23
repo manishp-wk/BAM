@@ -66,11 +66,13 @@ export function RuleDrawer({
     setError(null);
     try {
       const res = await mutateAsync({
-        url: entryId
-          ? versionsUrl("RULES", entryId)
-          : `${resource}${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`,
+        url: entryId ? versionsUrl("RULES", entryId) : resource,
         method: "post",
-        values: { payload: { ...entry?.payload, ...rest, prompts: cleanPrompts(system, micro) } },
+        values: {
+          // a new rule names its project in the body (MasterEntryCreate.project_id)
+          ...(!entryId && projectId && { project_id: projectId }),
+          payload: { ...entry?.payload, ...rest, prompts: cleanPrompts(system, micro) },
+        },
         config: { headers: entryId ? ifMatch(resource, entryId) : {} },
         successNotification: false,
       });

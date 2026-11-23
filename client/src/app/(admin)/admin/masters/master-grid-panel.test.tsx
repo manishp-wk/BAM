@@ -8,6 +8,7 @@ import { fakeApi, problem, renderWithRefine } from "../projects/test-harness";
 import { MasterGridPanel } from "./master-grid-panel";
 import { entry, info } from "./test-fixtures";
 import { ToolFactory } from "./tool-factory";
+import { agentType } from "./master-grid";
 
 // jsdom can't lay out AG Grid's virtual rows; the rendered grid is covered by e2e/admin-masters-grids.spec.ts.
 // The stub hands the panel's real actions to plain buttons.
@@ -22,10 +23,16 @@ vi.mock("next/dynamic", () => ({
         onEdit: (e: MasterEntry, f: string, v: string) => void;
         onRetire: (e: MasterEntry) => void;
         onDuplicate?: (e: MasterEntry) => void;
+        onAddRows?: (n: number) => void;
+        onSelect?: (rows: MasterEntry[]) => void;
       };
     }) {
       return (
         <ul>
+          <li>
+            <button onClick={() => actions.onAddRows?.(3)}>add 3</button>
+            <button onClick={() => actions.onSelect?.(rows.slice(0, 2))}>select 2</button>
+          </li>
           {rows.map((r) => (
             <li key={r.id}>
               <span>{r.stable_id}</span>
@@ -137,20 +144,60 @@ describe("MUI-4 masters grid panel", () => {
     expect(header(post.init, "if-match")).toBe('"4"');
   });
 
-  test("mui4_t09 Add N blank rows is one bulk upsert with blank ids (server assigns them)", async () => {
+  test("mui_9_t15 the row menu's Add 3 rows is one bulk upsert of 3 blank rows with project_id", async () => {
     const { calls } = fakeApi({
       [LIST]: { body: { items: [S1] } },
-      "POST /admin/masters/SKILLS/bulk": { body: { applied: true, created: ["SK-02", "SK-03"] } },
+      "POST /admin/masters/SKILLS/bulk": {
+        body: {
+          master_type: "SKILLS",
+          mode: "upsert",
+          applied: true,
+          created: ["SK-02", "SK-03", "SK-04"],
+          skipped_exact: 0,
+          conflicts: [],
+          errors: [],
+        },
+      },
     });
     renderWithRefine(<MasterGridPanel info={SKILLS} projectId="p1" />);
-    const n = await screen.findByLabelText("Number of rows to add");
-    fireEvent.change(n, { target: { value: "2" } });
-    fireEvent.click(screen.getByRole("button", { name: /Add 2 blank rows/ }));
-    expect(await screen.findByText("Added 2 blank rows")).toBeDefined();
-    const post = calls.find((c) => c.method === "POST")!;
-    expect(post.path).toContain("bulk?project_id=p1");
-    expect(json(post.init)).toEqual({ mode: "upsert", rows: [{ skill_id: "" }, { skill_id: "" }] });
+    fireEvent.click(await screen.findByText("add 3"));
+    expect(await screen.findByText("Added 3 blank rows")).toBeDefined();
+    const posts = calls.filter((c) => c.method === "POST");
+    expect(posts).toHaveLength(1);
+    expect(posts[0]!.path).toBe("/admin/masters/SKILLS/bulk?project_id=p1");
+    expect(json(posts[0]!.init)).toEqual({
+      mode: "upsert",
+      rows: [{ skill_id: "" }, { skill_id: "" }, { skill_id: "" }],
+    });
   });
+
+  test("mui_9_t16 Retire selected (2) confirms, retires each with If-Match, and reports a 412 without overwriting", async () => {
+    const S2 = entry({
+      id: "0190f3a2-7b1c-7d4e-8f00-00000000e002",
+      master_type: "SKILLS",
+      stable_id: "SK-02",
+      row_label: "Skills #2",
+      payload: { skill_id: "SK-02", skill: "Quote" },
+    });
+    const { calls } = fakeApi({
+      [LIST]: { body: { items: [S1, S2] } },
+      [ONE]: { body: S1, etag: '"1"' },
+      [`GET /admin/masters/SKILLS/${S2.id}`]: { body: S2, etag: '"1"' },
+      [RETIRE]: { body: { ...S1, status: "RETIRED" } },
+      [`POST /admin/masters/SKILLS/${S2.id}/retire`]: problem(412, "PRECONDITION_FAILED", "Stale"),
+    });
+    renderWithRefine(<MasterGridPanel info={SKILLS} />);
+    fireEvent.click(await screen.findByText("select 2"));
+    fireEvent.click(await screen.findByRole("button", { name: "Retire selected (2)" }));
+    expect((await screen.findAllByText("Retire 2 rows?")).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Retire" }));
+    expect(
+      await screen.findByText("Retired 1 of 2. Not retired: SK-02 (changed by someone else)"),
+    ).toBeDefined();
+    const retires = calls.filter((c) => c.method === "POST" && c.path.endsWith("/retire"));
+    expect(retires).toHaveLength(2); // one each; the stale one is not retried
+    for (const r of retires) expect(header(r.init, "if-match")).toBe('"1"');
+  }, 15_000);
 
   test("mui4_t10 duplicate copies the row with a blank id so the server assigns the next", async () => {
     const { calls } = fakeApi({
@@ -164,7 +211,28 @@ describe("MUI-4 masters grid panel", () => {
     expect(json(post.init).payload).toEqual({ skill_id: "", skill: "Intake (copy)" });
   });
 
-  test("mui4_t11 Tool Factory: Tools, Agents and Assistants views and category toggles", async () => {
+  test("mui_9_t20 on a project page Create and Duplicate send project_id in the body, not the query", async () => {
+    const { calls } = fakeApi({
+      [LIST]: { body: { items: [S1] } },
+      "POST /admin/masters/SKILLS": { status: 201, body: { ...S1, stable_id: "SK-02" } },
+    });
+    renderWithRefine(<MasterGridPanel info={SKILLS} projectId="p1" duplicate />);
+    fireEvent.click(await screen.findByText("copy SK-01"));
+    expect(await screen.findByText("Duplicated SK-01")).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: /Add Row/ }));
+    const drawer = await screen.findByRole("dialog");
+    fireEvent.change(within(drawer).getByLabelText("Skill"), { target: { value: "Quote" } });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(2));
+
+    for (const post of calls.filter((c) => c.method === "POST")) {
+      expect(post.path).toBe("/admin/masters/SKILLS"); // the server reads project_id from the body only
+      expect(json(post.init).project_id).toBe("p1");
+    }
+  }, 15_000);
+
+  test("mui4_t11 mui_9_t19 Tool Factory: one A-Z toggle row with counts, kinds filter Agents, categories filter Tools", async () => {
     const TOOLS = info("TOOLING", "Tooling", [
       ["Tooling ID", "tooling_id", ""],
       ["Category", "category", ""],
@@ -187,24 +255,73 @@ describe("MUI-4 masters grid panel", () => {
         stable_id: id,
         payload: { agent_id: id, kind },
       });
-    fakeApi({
-      "GET /admin/masters/TOOLING": { body: { items: [t("T-1", "API"), t("T-2", "MCP")] } },
+    const { calls } = fakeApi({
+      "GET /admin/masters/TOOLING": {
+        body: { items: [t("T-1", "MCP"), t("T-2", "API"), t("T-3", "API")] },
+      },
       "GET /admin/masters/AGENTS": {
-        body: { items: [a("AG-01", "Agent"), a("AS-01", "Assistant")] },
+        body: { items: [a("AG-01", "Agent"), a("AS-01", "Assistant"), a("AS-02", "Assistant")] },
+      },
+      "POST /admin/masters/AGENTS/bulk": {
+        body: {
+          master_type: "AGENTS",
+          mode: "upsert",
+          applied: true,
+          created: ["AS-03"],
+          skipped_exact: 0,
+          conflicts: [],
+          errors: [],
+        },
       },
     });
     renderWithRefine(<ToolFactory tools={TOOLS} agents={AGENTS} />);
     expect(await screen.findByText("T-1")).toBeDefined();
-    expect(screen.getByText("T-2")).toBeDefined();
-    fireEvent.click(await screen.findByText("MCP")); // the category toggle
+    const row = screen.getByRole("group", { name: "Tool Factory" });
+    await waitFor(() =>
+      expect(
+        within(row)
+          .getAllByRole("button")
+          .map((b) => b.textContent),
+      ).toEqual(["Agents1", "API2", "Assistants2", "MCP1"]),
+    );
+    expect(screen.queryByRole("radiogroup")).toBeNull(); // the Segmented control is gone
+    // Import is pinned right of the row, outside the scrolling toggles
+    expect(within(row).queryByRole("button", { name: /import/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /import/i })).toBeDefined();
+
+    fireEvent.click(within(row).getByText("API"));
     await waitFor(() => expect(screen.queryByText("T-1")).toBeNull());
     expect(screen.getByText("T-2")).toBeDefined();
-    fireEvent.click(screen.getByText("Assistants"));
+    expect(within(row).getByText("API").closest("button")!.getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+
+    fireEvent.click(within(row).getByText("Assistants")); // a kind clears the categories
     expect(await screen.findByText("AS-01")).toBeDefined();
     expect(screen.queryByText("AG-01")).toBeNull();
-    fireEvent.click(screen.getByText("Agents"));
+    expect(screen.queryByText("T-2")).toBeNull();
+    expect(within(row).getByText("API").closest("button")!.getAttribute("aria-pressed")).toBe(
+      "false",
+    );
+    fireEvent.click(screen.getByText("add 3")); // a new row under Assistants is an Assistant
+    await waitFor(() => expect(calls.some((c) => c.path.includes("/AGENTS/bulk"))).toBe(true));
+    const bulk = calls.find((c) => c.path.includes("/AGENTS/bulk"))!;
+    expect(JSON.parse(String(bulk.init.body)).rows[0]).toEqual({ kind: "Assistant", agent_id: "" });
+
+    fireEvent.click(within(row).getByText("Agents")); // both kinds together
     expect(await screen.findByText("AG-01")).toBeDefined();
-    expect(within(document.body).queryByText("AS-01")).toBeNull();
+    expect(screen.getByText("AS-01")).toBeDefined();
+    fireEvent.click(within(row).getByText("Assistants"));
+    await waitFor(() => expect(screen.queryByText("AS-01")).toBeNull());
+    expect(screen.getByText("AG-01")).toBeDefined();
+  });
+
+  test("mui_9_t19 an agent's Type shows as Internal, External (stored Third-party) or Proposed", () => {
+    expect(agentType("Third-party")).toBe("External");
+    expect(agentType("external")).toBe("External");
+    expect(agentType("Internal")).toBe("Internal");
+    expect(agentType("Proposed (new)")).toBe("Proposed");
+    expect(agentType("")).toBe("");
   });
 
   test("mui4_t12 the add drawer prefills the Assistant kind and a 0.3 Status column is saved as its word", async () => {

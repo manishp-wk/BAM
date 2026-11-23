@@ -16,20 +16,26 @@ import {
   ModuleRegistry,
   colorSchemeDark,
   themeQuartz,
+  type CellContextMenuEvent,
   type CellEditRequestEvent,
+  type CellKeyDownEvent,
   type ColDef,
   type GetRowIdParams,
+  type GridApi,
   type ICellRendererParams,
   type SuppressKeyboardEventParams,
 } from "ag-grid-community";
 import { AgGridReact, type CustomInnerHeaderProps } from "ag-grid-react";
 import { App, Button, Flex, Popconfirm, Tag, Tooltip } from "antd";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useAdminTheme } from "@/components/shell/admin-theme";
+import { StatusPill } from "@/components/ui-kit";
 import type { MasterEntry, MasterTypeInfo } from "@/contracts";
 
-import { CHIPS, isUrl, LINK_ONLY, chips, suppressEnter } from "./grid-tools";
+import { GridMenu, type MenuAt } from "./grid-menu";
+import { SortFilter } from "./sort-filter";
+import { CHIPS, isUrl, LINK_ONLY, chips, splitTopLevel, suppressEnter } from "./grid-tools";
 import { cellText, STATUS_COLOR } from "./masters-api";
 import { downloadTemplate, templateForField, type Template } from "./templates";
 
@@ -40,23 +46,39 @@ export type GridActions = {
   onOpen: (e: MasterEntry) => void;
   onRetire: (e: MasterEntry) => void;
   onDuplicate?: (e: MasterEntry) => void;
+  /** Add N blank rows (the bulk route); from the row menu. */
+  onAddRows?: (n: number) => void;
+  /** The ticked rows, for "Retire selected". */
+  onSelect?: (rows: MasterEntry[]) => void;
 };
 
-const light = themeQuartz.withParams({
-  headerFontSize: 12,
+// The approved Admin_Masters grid themes (App.tsx), on the Workbench tokens.
+const BASE = {
+  fontFamily: "inherit",
+  fontSize: 14,
+  headerFontSize: 13,
   headerFontWeight: 600,
-  fontSize: 13,
-  borderRadius: 10,
+  rowVerticalPaddingScale: 1.2,
+};
+const light = themeQuartz.withParams({
+  ...BASE,
+  accentColor: "#006c99",
+  backgroundColor: "#ffffff",
+  headerBackgroundColor: "#f5f8fd",
+  borderColor: "#dce3ee",
+  selectedRowBackgroundColor: "rgba(0,108,153,.10)",
+  rowHoverColor: "rgba(15,27,45,.04)",
 });
-// The admin dark palette of components/shell/portal-shell.css, so the grid sits in the navy shell.
-const dark = light.withPart(colorSchemeDark).withParams({
+const dark = themeQuartz.withPart(colorSchemeDark).withParams({
+  ...BASE,
+  accentColor: "#5b83f2",
   backgroundColor: "#101e32",
   foregroundColor: "#e6edf7",
   headerBackgroundColor: "#142540",
-  borderColor: "#22395c",
   chromeBackgroundColor: "#142540",
-  oddRowBackgroundColor: "#101e32",
-  rowHoverColor: "#1a2e4d",
+  borderColor: "#22395c",
+  selectedRowBackgroundColor: "rgba(91,131,242,.16)",
+  rowHoverColor: "rgba(91,131,242,.07)",
 });
 
 // Pinned id and actions columns leave no room on a phone: below this width nothing is pinned.
@@ -86,9 +108,67 @@ const CENTER = { display: "flex", alignItems: "center" };
 
 const rowId = (p: GetRowIdParams<MasterEntry>) => p.data.id;
 
-function TextCell({ value }: ICellRendererParams<MasterEntry>) {
-  const text = cellText(value);
-  return text ? <span>{text}</span> : <span style={{ opacity: 0.5 }}>—</span>;
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** The search words marked in a text (<mark class="hit">); the text stays text. */
+function Marked({ text, words }: { text: string; words: string[] }) {
+  if (!words.length) return <>{text}</>;
+  const parts = text.split(new RegExp(`(${words.map(escape).join("|")})`, "gi"));
+  return (
+    <>
+      {parts.map((part, i) =>
+        i % 2 ? (
+          <mark key={i} className="hit">
+            {part}
+          </mark>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
+}
+
+/** One item per line (splitTopLevel); an item that is a plain http(s) URL is a link, never javascript:. */
+function StackedCell({
+  value,
+  words = [],
+}: ICellRendererParams<MasterEntry> & { words?: string[] }) {
+  const items = splitTopLevel(cellText(value));
+  if (!items.length) return <span style={{ opacity: 0.5 }}>—</span>;
+  return (
+    <span className="mg-stack">
+      {items.map((item, i) => (
+        <span key={i}>
+          {isUrl(item) ? (
+            <a href={item.trim()} target="_blank" rel="noopener noreferrer">
+              <Marked text={item} words={words} />
+            </a>
+          ) : (
+            <Marked text={item} words={words} />
+          )}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** An agent's Type as a pill: Internal, External (a stored "Third-party" too) or Proposed. */
+export const agentType = (text: string) =>
+  /third|external/i.test(text)
+    ? "External"
+    : /internal/i.test(text)
+      ? "Internal"
+      : /proposed/i.test(text)
+        ? "Proposed"
+        : text.trim();
+const TYPE_TONE = { Internal: "ok", External: "info", Proposed: "warn" } as const;
+function TypeCell({ value }: ICellRendererParams<MasterEntry>) {
+  const type = agentType(cellText(value));
+  if (!type) return <span style={{ opacity: 0.5 }}>—</span>;
+  return (
+    <StatusPill tone={TYPE_TONE[type as keyof typeof TYPE_TONE] ?? "muted"}>{type}</StatusPill>
+  );
 }
 
 function ChipsCell({ value }: ICellRendererParams<MasterEntry>) {
@@ -224,10 +304,15 @@ function TemplateHeader(p: CustomInnerHeaderProps & { list: Template }) {
   );
 }
 
-export function columnDefs(info: MasterTypeInfo, narrow: boolean): ColDef<MasterEntry>[] {
+export function columnDefs(
+  info: MasterTypeInfo,
+  narrow: boolean,
+  words: string[] = [],
+): ColDef<MasterEntry>[] {
   const cols = info.columns.map((c, i): ColDef<MasterEntry> => {
     const isId = i === 0;
     const linkOnly = LINK_ONLY.has(c.field);
+    const chipCell = CHIPS.has(c.field);
     const template = info.master_type === "ORGANIZATION" ? templateForField(c.field) : undefined;
     return {
       ...(template && {
@@ -240,18 +325,30 @@ export function columnDefs(info: MasterTypeInfo, narrow: boolean): ColDef<Master
       colId: c.field,
       headerName: c.header,
       headerTooltip: c.description || undefined,
-      width: isId ? 150 : 220,
+      width: isId ? 220 : i === 1 ? 260 : 230,
+      minWidth: isId ? 160 : 190,
       pinned: isId && !narrow ? "left" : undefined,
+      wrapText: true,
+      autoHeight: true,
       sortable: true, // B3
-      filter: true,
       resizable: true,
       editable: info.editable && !isId && !linkOnly, // the id is the stable key
       cellEditor: "agLargeTextCellEditor",
       cellEditorPopup: true,
       cellEditorParams: { maxLength: 100_000, rows: 8, cols: 50 },
       suppressKeyboardEvent: editKey, // B2, B4
-      cellStyle: isId || CHIPS.has(c.field) ? CENTER : undefined,
-      cellRenderer: isId ? IdCell : linkOnly ? LinkCell : CHIPS.has(c.field) ? ChipsCell : TextCell,
+      cellStyle: isId || chipCell ? CENTER : undefined,
+      cellRenderer: isId
+        ? IdCell
+        : info.master_type === "AGENTS" && c.field === "type"
+          ? TypeCell
+          : linkOnly
+            ? LinkCell
+            : chipCell
+              ? ChipsCell
+              : StackedCell,
+      cellRendererParams: { words },
+      filter: SortFilter,
       valueGetter: (p) => cellText(p.data?.payload[c.field]),
       tooltipValueGetter: (p) => cellText(p.value) || undefined,
     };
@@ -290,12 +387,28 @@ export default function MasterGrid({
   rows,
   actions,
   singleClick = false,
+  reveal = [],
+  highlight = "",
+  extraColumn,
 }: {
   info: MasterTypeInfo;
   rows: MasterEntry[];
   actions: GridActions;
   singleClick?: boolean;
+  /** Stable ids just added: the first one is scrolled into view and flashed once it is in the rows. */
+  reveal?: string[];
+  /** The search, marked in the cells. */
+  highlight?: string;
+  /** One screen-only column after `after` (or last), e.g. the Organisations rules button. */
+  extraColumn?: { after: string; def: ColDef<MasterEntry> };
 }) {
+  const api = useRef<GridApi<MasterEntry> | null>(null);
+  useEffect(() => {
+    const node = api.current?.getRowNode(rows.find((r) => r.stable_id === reveal[0])?.id ?? "");
+    if (!node) return;
+    api.current?.ensureNodeVisible(node, "bottom");
+    api.current?.flashCells({ rowNodes: [node] });
+  }, [rows, reveal]);
   // Handlers keep their identity across renders, or AG Grid redraws every row on each edit.
   const handlers = useRef(actions);
   useEffect(() => {
@@ -311,7 +424,30 @@ export default function MasterGrid({
     [actions.onDuplicate],
   );
   const narrow = useNarrow();
-  const columns = useMemo(() => columnDefs(info, narrow), [info, narrow]);
+  const words = useMemo(() => highlight.toLowerCase().split(/\s+/).filter(Boolean), [highlight]);
+  const columns = useMemo(() => {
+    const cols = columnDefs(info, narrow, words);
+    if (!extraColumn) return cols;
+    const at = cols.findIndex((c) => c.colId === extraColumn.after);
+    // Pinned like the actions column on a desktop, so it never hides behind a horizontal scroll; never on a phone.
+    const def = { ...extraColumn.def, pinned: narrow ? undefined : extraColumn.def.pinned };
+    cols.splice(at < 0 ? cols.length : at + 1, 0, def);
+    return cols;
+  }, [info, narrow, words, extraColumn]);
+  const [menu, setMenu] = useState<MenuAt | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const openRowMenu = (e: CellContextMenuEvent<MasterEntry>) => {
+    const ev = e.event as MouseEvent | null;
+    if (e.data && ev) setMenu({ x: ev.clientX, y: ev.clientY, entry: e.data });
+  };
+  // Shift+F10 or the ContextMenu key opens the focused row's menu at its cell (keyboard parity).
+  const keyMenu = (e: CellKeyDownEvent<MasterEntry>) => {
+    const ev = e.event as KeyboardEvent | null;
+    if (!e.data || !ev || !(ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10"))) return;
+    ev.preventDefault();
+    const box = (ev.target as HTMLElement).getBoundingClientRect();
+    setMenu({ x: box.left + 8, y: box.bottom, entry: e.data });
+  };
   const onEditRequest = (e: CellEditRequestEvent<MasterEntry>) => {
     const field = e.column.getColId();
     if (e.data && cellText(e.oldValue) !== cellText(e.newValue))
@@ -319,7 +455,16 @@ export default function MasterGrid({
   };
   const dark_ = useAdminTheme() === "dark";
   return (
-    <div style={{ height: 560, width: "100%" }} data-testid={`master-grid-${info.master_type}`}>
+    <div
+      className="mg-grid"
+      data-testid={`master-grid-${info.master_type}`}
+      // A header has no menu event with a position in AG Grid Community: catch the native one.
+      onContextMenu={(e) => {
+        if (!(e.target as HTMLElement).closest(".ag-header-cell")) return;
+        e.preventDefault();
+        setMenu({ x: e.clientX, y: e.clientY });
+      }}
+    >
       <AgGridReact<MasterEntry>
         theme={dark_ ? dark : light}
         rowData={rows}
@@ -335,7 +480,40 @@ export default function MasterGrid({
         ensureDomOrder
         // #784 mui5_t18: on phones the unpinned actions column must stay in the DOM.
         suppressColumnVirtualisation={narrow}
+        onGridReady={(e) => (api.current = e.api)}
+        rowHeight={64}
+        headerHeight={46}
+        rowSelection={
+          info.editable
+            ? { mode: "multiRow", enableClickSelection: false, selectAll: "filtered" }
+            : undefined
+        }
+        selectionColumnDef={{
+          width: 48,
+          minWidth: 48,
+          maxWidth: 48,
+          resizable: false,
+          pinned: narrow ? undefined : "left",
+        }}
+        onSelectionChanged={(e) => handlers.current.onSelect?.(e.api.getSelectedRows())}
+        preventDefaultOnContextMenu
+        onCellContextMenu={openRowMenu}
+        onCellKeyDown={keyMenu}
       />
+      {menu && (
+        <GridMenu
+          at={menu}
+          master={info.tab}
+          editable={info.editable}
+          actions={{
+            onAddRows: actions.onAddRows && ((n) => handlers.current.onAddRows?.(n)),
+            onDuplicate: context.onDuplicate,
+            onRetire: context.onRetire,
+            onOpen: context.onOpen,
+          }}
+          onClose={closeMenu}
+        />
+      )}
     </div>
   );
 }

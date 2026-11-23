@@ -510,3 +510,273 @@
 .im-entry {
   margin: 0 0 12px;
 }
+
+/* Masters grid (#972 PR 3): full height, the horizontal scrollbar on top, stacked cell items, the row menu. */
+.mg-grid {
+  width: 100%;
+  height: max(420px, calc(100dvh - 330px));
+}
+.mg-grid .ag-root {
+  display: flex;
+  flex-direction: column;
+}
+/* AG Grid 36 draws it absolutely at the bottom: a normal flex child first in .ag-root puts it on top */
+.mg-grid .ag-body-horizontal-scroll {
+  order: -1;
+  position: relative;
+  top: auto;
+  bottom: auto;
+}
+.mg-stack {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 0;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.mg-foot {
+  margin-top: 8px;
+}
+.gm-menu {
+  position: fixed;
+  z-index: 1100;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 200px;
+  max-width: 240px;
+  padding: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+.gm-menu button {
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.gm-menu button:hover,
+.gm-menu button:focus-visible {
+  outline: none;
+  background: var(--accent);
+  color: var(--accent-txt);
+}
+.gm-menu .gm-danger {
+  color: var(--err);
+}
+.gm-add {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 2px 2px 6px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 2px;
+}
+.gm-add .ant-input-number {
+  width: 64px;
+}
+.gm-note {
+  margin: 0;
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Tool Factory toggle row (#972 PR 3): one A-Z row, scrolls sideways, Import pinned right. */
+.kind-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0 4px;
+  min-width: 0;
+}
+.kind-seg {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 2px;
+}
+.kind-seg button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.kind-seg button small {
+  color: var(--muted);
+}
+.kind-seg button.on {
+  border-color: var(--accent-txt);
+  background: var(--accent);
+  color: var(--accent-txt);
+  font-weight: 600;
+}
+.kind-seg button:focus-visible,
+.kind-more:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+}
+.kind-more {
+  flex: none;
+  display: inline-flex;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+/* Column Sort/Filter popup (#972 PR 3, after the sample's SortFilter). */
+.sort-filter {
+  display: grid;
+  gap: 8px;
+  width: 220px;
+  padding: 10px;
+  font-size: 13px;
+}
+.sf-sort {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.sort-filter button,
+.sort-filter select,
+.sort-filter input {
+  min-height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+.sort-filter button {
+  cursor: pointer;
+}
+.sort-filter button.on {
+  border-color: var(--accent-txt);
+  background: var(--accent);
+  color: var(--accent-txt);
+}
+.sort-filter :is(button, select, input):focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+}
+
+/* The masters search panel (#972 PR 3, after the sample's SearchCommand). */
+.gs {
+  position: relative;
+  flex: 1 1 260px;
+  max-width: 420px;
+  min-width: 0;
+}
+.gs-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+}
+.gs-input:focus-within {
+  box-shadow: var(--focus);
+}
+.gs-input input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+.gs-clear {
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.gs-panel {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: min(420px, 60dvh);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.gs-heading {
+  margin: 6px 8px 2px;
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.gs-option {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.gs-option small {
+  color: var(--muted);
+}
+.gs-option.on {
+  background: var(--accent);
+  color: var(--accent-txt);
+}
+.gs-empty,
+.gs-note,
+.gs-foot {
+  margin: 6px 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.gs-foot {
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.bam-admin mark.hit {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--warn, #f5b301) 35%, transparent);
+  color: inherit;
+}
+.org-rules {
+  color: var(--accent-txt);
+  font-weight: 600;
+  white-space: nowrap;
+}

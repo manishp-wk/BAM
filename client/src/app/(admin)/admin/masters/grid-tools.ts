@@ -112,5 +112,34 @@ export function suppressEnter(p: {
   return p.editing && p.event.key === "Enter" && !p.event.ctrlKey && !p.event.metaKey;
 }
 
-export const EDIT_HINT =
-  "Click a cell to edit (double-click on most tabs) · Enter adds a line · Ctrl+Enter saves · Esc cancels · each save is a new version";
+/**
+ * A cell's items, one per line (after Admin_Masters cells.tsx splitTopLevel): split on top-level commas (not
+ * between digits), semicolons, and a colon followed by a space (kept on its label). Inside (), [] or {} nothing
+ * splits, so "Policies (IT, HR)" stays one item, and URLs, times and ids like ORG:01 stay whole.
+ */
+export function splitTopLevel(text: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if ("([{".includes(c)) depth++;
+    else if (")]}".includes(c)) depth = Math.max(0, depth - 1);
+    else if (depth) continue;
+    else if (c === "," && !(/\d/.test(text[i - 1] ?? "") && /\d/.test(text[i + 1] ?? ""))) {
+      parts.push(text.slice(start, i));
+      start = i + 1;
+    } else if (c === ";") {
+      parts.push(text.slice(start, i));
+      start = i + 1;
+    } else if (c === ":" && (i + 1 >= text.length || /\s/.test(text[i + 1]!))) {
+      parts.push(text.slice(start, i + 1));
+      start = i + 1;
+    }
+  }
+  parts.push(text.slice(start));
+  return parts
+    .flatMap((p) => p.split("\n"))
+    .map((p) => p.trim())
+    .filter(Boolean);
+}
