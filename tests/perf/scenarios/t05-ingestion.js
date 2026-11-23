@@ -10,10 +10,17 @@
 //                 must never see the Keycloak token (upload-session.ts:218-220).
 //   3. tus PATCH: the whole 15 MB body at offset 0.
 //   4. poll GET /projects/{p}/documents (ingest/router.py:103) until all 20 are PARSED, then
+//      start processing as the workbench does, POST /projects/{p}/pipeline/start with an
+//      Idempotency-Key (pipeline/router.py:38; uploads alone build no knowledge), and poll
 //      GET /projects/{p}/knowledge (knowledge/router.py:97) until the newest version is READY.
 //
-// PROJECT_ID must be an EMPTY synthetic project: the server allows 20 active files per project
-// (MAX_ACTIVE_FILES, upload-session.ts:19), so setup() aborts if the project already has documents.
+// PROJECT_ID must be a FRESH synthetic project: no documents (the server allows 20 active files per
+// project, MAX_ACTIVE_FILES, upload-session.ts:19), no knowledge version and no workflow, so the
+// knowledge build is this run's. `seed/perf_seed.py --stage project` makes one; setup() aborts
+// otherwise.
+//
+// The run id that names the files comes from setup(), once: module code runs per VU, so a
+// Date.now() there gave every VU its own names and the settle VU looked for files nobody uploaded.
 // TUS_URL overrides the tus endpoint the API hands out (the API's TUSD_PUBLIC_URL may be a browser URL).
 // Each file has unique content: identical files are linked, not stored twice (DUPLICATE).
 //
@@ -25,6 +32,8 @@ import encoding from "k6/encoding";
 import exec from "k6/execution";
 import { Rate, Trend } from "k6/metrics";
 
+import crypto from "k6/crypto";
+
 import { API, PROJECT_ID, apiGet, guard, serverErrors, token } from "../lib/config.js";
 import { TARGETS, commonThresholds } from "../lib/targets.js";
 
@@ -32,7 +41,6 @@ guard(["PROJECT_ID"]);
 
 const FILES = Number(__ENV.FILES || TARGETS.ingestFiles);
 const BYTES = Number(__ENV.FILE_BYTES || TARGETS.ingestFileBytes);
-const RUN = __ENV.RUN_ID || `${Date.now()}`;
 const uploaded = new Rate("ingest_upload_ok");
 const parsed = new Rate("ingest_documents_parsed");
 const parsedAfter = new Trend("ingest_all_parsed_s");
@@ -55,25 +63,38 @@ export const options = {
   }),
 };
 
-const nameOf = (i) => `perf-${RUN}-${String(i).padStart(2, "0")}.txt`;
+/** File i of this run. `run` comes from setup(), the same for every VU. */
+export const nameOf = (run, i) => `perf-${run}-${String(i).padStart(2, "0")}.txt`;
+
+/** Called once, in setup(): k6 hands setup's result to every VU. */
+export function runId() {
+  return __ENV.RUN_ID || `${Date.now()}`;
+}
 
 export function setup() {
-  const res = apiGet(`/projects/${PROJECT_ID}/documents`, "/projects/{project_id}/documents");
-  if (res.status !== 200) exec.test.abort(`documents list answered ${res.status}`);
-  if (res.json().items.length > 0) exec.test.abort("PROJECT_ID must be an empty synthetic project (20-file limit)");
-  return { started: Date.now() };
+  const fresh = [
+    ["/documents", "/projects/{project_id}/documents", (b) => b.items.length === 0, "has documents (20-file limit)"],
+    ["/knowledge", "/projects/{project_id}/knowledge", (b) => b.versions.length === 0, "already has knowledge"],
+    ["/workflows", "/projects/{project_id}/workflows", (b) => b.items.length === 0, "already has a workflow"],
+  ];
+  for (const [path, route, ok, why] of fresh) {
+    const res = apiGet(`/projects/${PROJECT_ID}${path}`, route);
+    if (res.status !== 200) exec.test.abort(`${route} answered ${res.status}`);
+    if (!ok(res.json())) exec.test.abort(`PROJECT_ID ${why}: use a fresh one (perf_seed.py --stage project)`);
+  }
+  return { started: Date.now(), run: runId() };
 }
 
 /** Synthetic text, unique per file (first line), padded to exactly BYTES. */
-function body(i) {
-  const head = `synthetic perf file ${i} run ${RUN} ${Math.random()}\n`;
+function body(run, i) {
+  const head = `synthetic perf file ${i} run ${run} ${Math.random()}\n`;
   const line = "Synthetic SBAM performance-test content. No customer data. ".repeat(16) + "\n";
   const reps = Math.ceil((BYTES - head.length) / line.length);
   return (head + line.repeat(reps)).slice(0, BYTES);
 }
 
-function upload(i) {
-  const name = nameOf(i);
+function upload(run, i) {
+  const name = nameOf(run, i);
   const announce = http.post(
     `${API}/projects/${PROJECT_ID}/uploads`,
     JSON.stringify({ files: [{ name, size: BYTES, mime: "text/plain" }] }),
@@ -101,7 +122,7 @@ function upload(i) {
   if (!check(create, { "tus create 201": (r) => r.status === 201 })) return false;
   const loc = create.headers.Location || create.headers.location;
   const url = /^https?:/.test(loc) ? loc : /^https?:\/\/[^/]+/.exec(tus)[0] + loc; // k6 has no global URL
-  const patch = http.patch(url, body(i), {
+  const patch = http.patch(url, body(run, i), {
     headers: { "Tus-Resumable": "1.0.0", "Upload-Offset": "0", "Content-Type": "application/offset+octet-stream" },
     tags: { name: "tus patch" },
     timeout: "300s",
@@ -109,9 +130,22 @@ function upload(i) {
   return check(patch, { "tus patch 204": (r) => r.status === 204 });
 }
 
-function settle(started) {
+function startProcessing() {
+  const res = http.post(`${API}/projects/${PROJECT_ID}/pipeline/start`, "{}", {
+    headers: {
+      Authorization: `Bearer ${token()}`,
+      "Content-Type": "application/json",
+      "Idempotency-Key": crypto.hexEncode(crypto.randomBytes(16)),
+    },
+    tags: { name: "POST /projects/{project_id}/pipeline/start" },
+  });
+  if (res.status >= 500) serverErrors.add(1);
+  return check(res, { "pipeline/start 202": (r) => r.status === 202 });
+}
+
+function settle(started, run) {
   const deadline = Date.now() + TARGETS.ingestSettleSeconds * 1000;
-  const mine = new Set(Array.from({ length: FILES }, (_, i) => nameOf(i)));
+  const mine = new Set(Array.from({ length: FILES }, (_, i) => nameOf(run, i)));
   let docs = [];
   while (Date.now() < deadline) {
     const res = apiGet(`/projects/${PROJECT_ID}/documents`, "/projects/{project_id}/documents");
@@ -122,6 +156,7 @@ function settle(started) {
   }
   for (const name of mine) parsed.add(docs.some((d) => d.title === name && d.state === "PARSED"));
   parsedAfter.add((Date.now() - started) / 1000);
+  if (!startProcessing()) return console.error("pipeline/start refused: no knowledge build");
 
   while (Date.now() < deadline) {
     const res = apiGet(`/projects/${PROJECT_ID}/knowledge`, "/projects/{project_id}/knowledge");
@@ -134,6 +169,6 @@ function settle(started) {
 }
 
 export default function (data) {
-  if (exec.scenario.name === "upload") uploaded.add(upload(exec.vu.idInTest - 1));
-  else settle(data.started);
+  if (exec.scenario.name === "upload") uploaded.add(upload(data.run, exec.vu.idInTest - 1));
+  else settle(data.started, data.run);
 }

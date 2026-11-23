@@ -15,6 +15,7 @@ from sbam_api.identity.models import Tenant, User
 from sbam_api.isatvon.models import MacroSkill, SubSkill
 from sbam_api.isatvon.repository import MacroSkillRepository, SubSkillRepository
 from sbam_api.knowledge.models import KnowledgeVersion
+from sbam_api.knowledge.repository import KnowledgeVersionRepository
 from sbam_api.projects.models import Project, ProjectMember
 from sbam_api.projects.repository import MemberRepository, ProjectRepository
 from sbam_api.sow.models import Sow, SowVersion
@@ -113,6 +114,25 @@ def test_e15_4_t02_seed_builds_a_valid_workflow_and_is_idempotent(
         project = ProjectRepository(s, TenantContext(tenant)).get(first.project_id)
         assert project is not None and project.status == "ARCHIVED"
     assert perf_seed.find_member(sessions(), "fde@perf.test") is not None
+
+
+def test_e15_4_t05_project_stage_has_no_knowledge_sow_or_workflow(
+    world: tuple[sessionmaker[Session], uuid.UUID, uuid.UUID],
+) -> None:
+    sessions, tenant, member = world
+    out = perf_seed.seed(
+        sessions, tenant_id=tenant, member_id=member, prefix="perf-t05", stage="project"
+    )
+    assert (out.workflow_id, out.sub_skills) == (None, 0)
+    ctx = TenantContext(tenant, out.project_id)
+    with sessions() as s:
+        assert MemberRepository(s, TenantContext(tenant)).user_ids(out.project_id) == {member}
+        assert WorkflowRepository(s, ctx).of_project() == []
+        assert KnowledgeVersionRepository(s, ctx).list() == []
+    again = perf_seed.seed(
+        sessions, tenant_id=tenant, member_id=member, prefix="perf-t05", stage="project"
+    )
+    assert again == out
 
 
 @pytest.mark.parametrize("dsn", ["postgresql://u@db.prod.internal/sbam", "postgresql://PROD/x"])

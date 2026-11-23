@@ -66,7 +66,7 @@ PER_MACRO = 20  # 25 Macro Skills x 20 Sub-Skills for the default 500
 @dataclass(frozen=True)
 class Seeded:
     project_id: uuid.UUID
-    workflow_id: uuid.UUID
+    workflow_id: uuid.UUID | None  # None for --stage project
     sub_skills: int
     valid: int
 
@@ -132,7 +132,7 @@ def _existing(session: Session, ctx: TenantContext, prefix: str) -> Seeded | Non
     pctx = TenantContext(ctx.tenant_id, project.id)
     workflow = next(iter(WorkflowRepository(session, pctx).of_project()), None)
     if workflow is None:
-        return None
+        return Seeded(project.id, None, 0, 0)
     subs = SubSkillRepository(session, pctx).of_workflow(workflow.id)
     valid = sum(1 for s in subs if s.state == "VALID")
     return Seeded(project.id, workflow.id, len(subs), valid)
@@ -146,8 +146,11 @@ def seed(
     prefix: str,
     sub_skills: int = DEFAULT_SUB_SKILLS,
     per_macro: int = PER_MACRO,
+    stage: str = "workflow",
 ) -> Seeded:
-    """The project, its approved SOW and a Workflow in ISATVON_REVIEW with `sub_skills` Sub-Skills.
+    """`stage="workflow"`: the project, its approved SOW and a Workflow in ISATVON_REVIEW with
+    `sub_skills` Sub-Skills (T01, T02, T03). `stage="project"`: the project and its member only,
+    no knowledge, SOW or Workflow, so uploads plus pipeline/start build knowledge anew (T05).
     Idempotent by `prefix`: a project of that name already seeded is returned as it is.
     """
     cid = _key(prefix, "run")
@@ -171,6 +174,9 @@ def seed(
         MemberRepository(s, tctx).add(
             ProjectMember(project_id=project.id, user_id=member_id)
         )
+        if stage == "project":
+            s.commit()
+            return Seeded(project.id, None, 0, 0)
 
         kv = allocate_version(
             s,
@@ -342,6 +348,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--sub-skills", type=int, default=DEFAULT_SUB_SKILLS)
     parser.add_argument(
+        "--stage",
+        choices=("workflow", "project"),
+        default="workflow",
+        help="project: the project and member only (an empty project for T05)",
+    )
+    parser.add_argument(
         "--cleanup", action="store_true", help="archive the seeded project"
     )
     args = parser.parse_args(argv)
@@ -364,10 +376,12 @@ def main(argv: list[str] | None = None) -> int:
         member_id=user.id,
         prefix=args.prefix,
         sub_skills=args.sub_skills,
+        stage=args.stage,
     )
     print(f"PROJECT_ID={out.project_id}")
-    print(f"WORKFLOW_ID={out.workflow_id}")
-    print(f"SUB_SKILLS={out.sub_skills} VALID={out.valid}")
+    if out.workflow_id is not None:
+        print(f"WORKFLOW_ID={out.workflow_id}")
+        print(f"SUB_SKILLS={out.sub_skills} VALID={out.valid}")
     return 0
 
 
