@@ -1464,6 +1464,17 @@ routes:
       <<: *fde_project_resource
       fde_a_assigned: "200"
 
+  # #990: Generate of an open patch. The seeded Workflow has none, so the assigned FDE gets 409.
+  patch_generate_route_api_v1_projects__project_id__workflows__workflow_id__patch_generate_post:
+    request:
+      method: POST
+      path: /api/v1/projects/{project_id}/workflows/{workflow_id}/patch/generate
+      params: {project_id: "@project_a", workflow_id: "@workflow_a"}
+      headers: {idempotency-key: "rbac-patch-generate-0001"}
+    expect:
+      <<: *fde_project_resource
+      fde_a_assigned: "409 CONFLICT"
+
   # #134: the certification tree of the seeded Workflow (200); a version it never froze is 404.
   certification_api_v1_projects__project_id__workflows__workflow_id__certification_get:
     request:
