@@ -140,12 +140,18 @@ test("mui5_t38 Use your own: a csv is parsed by BAM, previewed and replaces the 
   });
   // the columns match Assets better than the selected Employee list
   await expect(upload.getByText(/match the Assets \(Hardware\) template better/)).toBeVisible();
-  await upload.getByRole("combobox", { name: "List" }).click({ force: true });
-  // Only the OPEN list: antd keeps closed dropdowns in the page (hidden), and an unscoped filter
-  // can resolve to one of those, which then never becomes visible (#784 mui5_t38 in CI).
+  // Only the OPEN list: antd keeps closed dropdowns in the page (hidden). In CI the list sometimes closes
+  // again between opening and the click (the option goes "not visible"), so reopen it and retry until the
+  // pick lands (#784 mui5_t38).
   const open = page.locator(".ant-select-dropdown:not(.ant-select-dropdown-hidden)");
-  await expect(open).toBeVisible();
-  await open.locator(".ant-select-item-option").filter({ hasText: "Assets (Hardware)" }).click();
+  await expect(async () => {
+    if (!(await open.isVisible()))
+      await upload.getByRole("combobox", { name: "List" }).click({ force: true });
+    await open
+      .locator(".ant-select-item-option")
+      .filter({ hasText: "Assets (Hardware)" })
+      .click({ timeout: 3_000 });
+  }).toPass({ timeout: 30_000 });
   await expect(upload.getByText(/match the .* template better/)).toHaveCount(0);
   await expect(upload.getByRole("table", { name: "New columns" })).toContainText("SitePune");
   await upload.getByRole("button", { name: "Replace template" }).click();
