@@ -11,4 +11,4 @@ wget -q -O - -T 10 \
   --header "X-Tusd-Hook-Secret: ${TUSD_HOOK_SECRET}" \
   --header "Content-Type: application/json" \
   --post-file="$body" \
-  "${API_HOOK_URL:-http://sbam-api:8000/api/v1/internal/tusd/hooks}"
+  "${API_HOOK_URL:-http://sbam-api:8001/api/v1/internal/tusd/hooks}"
