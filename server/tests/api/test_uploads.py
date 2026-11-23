@@ -70,7 +70,10 @@ class Harness(ProjectsHarness):
     # -- the tusd side -------------------------------------------------------------------------
     def hook(self, payload: dict[str, Any], secret: str | None = SECRET) -> Any:
         headers = {"x-tusd-hook-secret": secret} if secret is not None else {}
-        return self.client.post(f"/api/v1{HOOKS}", json=payload, headers=headers)
+        # tusd reaches the hook only on the internal listener (#219), port 8001 by default
+        return self.client.post(
+            f"http://testserver:8001/api/v1{HOOKS}", json=payload, headers=headers
+        )
 
     def pre_create(
         self,
@@ -179,6 +182,16 @@ def rejected(res: Any) -> dict[str, Any]:
     problem_body: dict[str, Any] = json.loads(body["HTTPResponse"]["Body"])
     assert problem_body["status"] == body["HTTPResponse"]["StatusCode"]
     return problem_body
+
+
+def test_e1_22_the_hook_with_the_right_secret_is_404_on_the_published_port(h: Harness) -> None:
+    res = h.client.post(
+        f"http://testserver:8000/api/v1{HOOKS}",
+        json={"Type": "pre-create", "Event": {"Upload": {}}},
+        headers={"x-tusd-hook-secret": SECRET},
+    )
+
+    assert res.status_code == 404 and res.json()["code"] == "NOT_FOUND"
 
 
 # --- T01 ----------------------------------------------------------------------------------------
@@ -328,7 +341,9 @@ def test_e4_2_t07_forged_post_finish_creates_no_row(h: Harness) -> None:
 
 def test_e4_2_garbage_hook_body_with_the_secret_is_422(h: Harness) -> None:
     res = h.client.post(
-        f"/api/v1{HOOKS}", content=b"not json", headers={"x-tusd-hook-secret": SECRET}
+        f"http://testserver:8001/api/v1{HOOKS}",
+        content=b"not json",
+        headers={"x-tusd-hook-secret": SECRET},
     )
     problem(res, 422, "VALIDATION_ERROR")
 
