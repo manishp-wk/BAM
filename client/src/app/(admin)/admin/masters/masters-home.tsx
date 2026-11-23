@@ -2,16 +2,20 @@
 
 // Admin Masters home (#869): the tenant's projects as a repo-style list, with the tenant masters on top.
 
-import { DatabaseOutlined, SearchOutlined } from "@ant-design/icons";
+import { SearchOutlined } from "@ant-design/icons";
 import { useList } from "@refinedev/core";
-import { Card, Checkbox, Flex, Input, Tag, Typography } from "antd";
+import { IconDatabase, IconFolder } from "@tabler/icons-react";
+import { Checkbox, Input } from "antd";
 import dayjs from "dayjs";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
-import { ApiErrorState, EmptyState, LoadingState, Meta, MUTED } from "@/components/ui-kit";
+import { PageHead } from "@/components/shell/page-head";
+import { ApiErrorState, EmptyState, LoadingState, Meta, StatusPill } from "@/components/ui-kit";
 import type { Project } from "@/contracts";
 import type { ApiError } from "@/providers/data-provider";
+
+import "./masters.css";
 
 export function MastersHome() {
   const [search, setSearch] = useState("");
@@ -49,28 +53,24 @@ export function MastersHome() {
     body = <EmptyState message="No projects match your search." />;
   } else {
     body = (
-      <ul aria-label="Projects" className="repo-list">
+      <ul aria-label="Projects" className="mh-list">
         {rows.map((p) => (
-          <li key={p.id} className="repo-row">
-            <Flex justify="space-between" align="center" wrap gap={8}>
-              <div style={{ minWidth: 0 }}>
-                <Link
-                  href={`/admin/masters/projects/${p.id}`}
-                  style={{ fontWeight: 600, fontSize: 15 }}
-                >
-                  {p.name}
-                </Link>
-                <div>
-                  <Meta>
-                    {p.client_name ? `${p.client_name} · ` : ""}Updated{" "}
-                    {dayjs(p.updated_at).format("D MMM YYYY, HH:mm")}
-                  </Meta>
-                </div>
-              </div>
-              <Tag color={p.status === "ARCHIVED" ? "default" : "green"}>
-                {p.status === "ARCHIVED" ? "Archived" : "Active"}
-              </Tag>
-            </Flex>
+          <li key={p.id}>
+            <Link href={`/admin/masters/projects/${p.id}`} className="mh-card">
+              <IconFolder size={18} aria-hidden />
+              <span className="mh-main">
+                <span className="mh-name">{p.name}</span>
+                <Meta>
+                  {p.client_name ? `${p.client_name} · ` : ""}Updated{" "}
+                  {dayjs(p.updated_at).format("D MMM YYYY, HH:mm")}
+                </Meta>
+              </span>
+              {p.status === "ARCHIVED" ? (
+                <StatusPill tone="muted">Archived</StatusPill>
+              ) : (
+                <StatusPill tone="ok">Active</StatusPill>
+              )}
+            </Link>
           </li>
         ))}
       </ul>
@@ -78,25 +78,19 @@ export function MastersHome() {
   }
 
   return (
-    <div>
-      <Typography.Title level={1} style={{ margin: 0, fontSize: 20, fontWeight: 600 }}>
-        Admin Masters
-      </Typography.Title>
-      <Typography.Text style={{ color: MUTED }}>
-        Pick a project to manage its masters, or open the tenant masters
-      </Typography.Text>
-      <Link href="/admin/masters/tenant" style={{ display: "block", margin: "16px 0" }}>
-        <Card size="small" hoverable>
-          <Flex align="center" gap={12}>
-            <DatabaseOutlined style={{ fontSize: 22 }} />
-            <div>
-              <div style={{ fontWeight: 600 }}>Tenant masters</div>
-              <Meta>Organisations, rules, agents and skills shared by every project</Meta>
-            </div>
-          </Flex>
-        </Card>
+    <PageHead
+      kicker="Admin Masters"
+      title="Projects"
+      hint="Pick a project to manage its masters, or open the tenant masters"
+    >
+      <Link href="/admin/masters/tenant" className="mh-card mh-pinned">
+        <IconDatabase size={20} aria-hidden />
+        <span className="mh-main">
+          <span className="mh-name">Tenant masters</span>
+          <Meta>Organisations, rules, agents and skills shared by every project</Meta>
+        </span>
       </Link>
-      <Flex justify="space-between" align="center" wrap gap={12} style={{ marginBottom: 12 }}>
+      <div className="mh-tools">
         <Input
           allowClear
           prefix={<SearchOutlined />}
@@ -109,8 +103,8 @@ export function MastersHome() {
         <Checkbox checked={archived} onChange={(e) => setArchived(e.target.checked)}>
           Show archived
         </Checkbox>
-      </Flex>
+      </div>
       {body}
-    </div>
+    </PageHead>
   );
 }

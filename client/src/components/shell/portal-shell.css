@@ -161,23 +161,6 @@
   }
 }
 
-/* Admin Masters project list (#869) */
-.repo-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  border: 1px solid var(--shell-line);
-  border-radius: 10px;
-  overflow: hidden;
-}
-.repo-row {
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--shell-line);
-}
-.repo-row:last-child {
-  border-bottom: 0;
-}
-
 /* ===== Admin frame (#972): the Workbench shell, after workbench/styles.css:86-160 and v3.css:26-228 ===== */
 html.bam-admin,
 .admin-frame {
@@ -371,6 +354,9 @@ html.bam-admin,
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+.nv-body[hidden] {
+  display: none;
 }
 .nv-card {
   display: flex;

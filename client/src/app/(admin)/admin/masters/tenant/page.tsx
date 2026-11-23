@@ -1,8 +1,6 @@
-import { MastersScreen } from "../masters-screen";
+import { redirect } from "next/navigation";
 
-export const metadata = { title: "Tenant masters" };
-
-// Admin-only: (admin)/layout.tsx renders Forbidden for non-admins before this page (or its requests) runs.
+// Organisations is the default master, as in the approved UI (#972).
 export default function TenantMastersPage() {
-  return <MastersScreen />;
+  redirect("/admin/masters/tenant/organization");
 }

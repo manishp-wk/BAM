@@ -8,6 +8,7 @@
 .ph-foot {
   position: sticky;
   z-index: 3;
+  flex: none; /* a wrapped header grows; it never shrinks under its content */
   display: flex;
   align-items: center;
   gap: 10px;
@@ -31,6 +32,8 @@
   color: var(--text);
 }
 .ph-kicker {
+  flex: none;
+  white-space: nowrap;
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }

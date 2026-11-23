@@ -1,0 +1,266 @@
+/* Admin Masters NAVIGATE tree, ⓘ popovers and home cards (#972 PR 2), after Admin_Masters style.css. */
+.mt {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.mt-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--accent-txt);
+}
+.mt-scope {
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mt-add {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 0;
+}
+.mt-upload {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-txt);
+  font: inherit;
+  cursor: pointer;
+}
+.bam-admin[data-theme="dark"] .mt-upload {
+  background: var(--accent-soft);
+}
+.mt-root {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 9px;
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+.mt-toggle {
+  flex: 1;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.mt-branches {
+  list-style: none;
+  margin: 3px 0 4px 16px;
+  padding: 3px 0;
+  border-left: 1px solid var(--border-strong);
+}
+.mt-branch {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 2px 13px;
+  padding-right: 9px;
+  border-radius: 8px;
+}
+.mt-branch::before {
+  content: "";
+  position: absolute;
+  left: -14px;
+  top: 50%;
+  width: 14px;
+  border-top: 1px solid var(--border-strong);
+}
+.mt-branch:hover {
+  background: var(--surface-2);
+}
+.mt-branch.on {
+  background: var(--accent);
+  color: var(--accent-txt);
+  font-weight: 600;
+}
+.bam-admin[data-theme="dark"] .mt-branch.on {
+  background: var(--accent-soft);
+}
+.mt-item {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  color: inherit;
+}
+.mt-item:focus-visible,
+.mt-toggle:focus-visible,
+.mt-upload:focus-visible,
+.mi-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+}
+.mt-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The count shows on hover or keyboard focus, as in the sample. */
+.mt-count {
+  margin-left: auto;
+  padding: 0 7px;
+  border-radius: 99px;
+  background: var(--surface-3);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  opacity: 0;
+}
+.mt-branch:hover .mt-count,
+.mt-branch:focus-within .mt-count,
+.mt-branch.on .mt-count {
+  opacity: 1;
+}
+.mt-nested {
+  margin-left: 28px;
+}
+
+.master-info {
+  display: inline-flex;
+  flex: none;
+}
+.mi-btn {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--faint);
+  font:
+    italic 700 12px/1 Georgia,
+    serif;
+  cursor: help;
+}
+.mi-btn:hover,
+.mi-btn[aria-expanded="true"] {
+  color: var(--accent-txt);
+  border-color: var(--accent-txt);
+}
+.mi-panel {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  padding: 18px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  font-size: 14px;
+  line-height: 1.6;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.mi-panel > strong {
+  color: var(--accent-txt);
+}
+.mi-panel b {
+  font-weight: 600;
+}
+.mi-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mi-row {
+  display: flex;
+  gap: 10px;
+}
+.mi-row > b {
+  flex: 0 0 40%;
+}
+
+/* Masters home: the tenant masters card pinned first, then the projects as Workbench list cards. */
+.mh-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.mh-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mh-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+}
+.mh-card:hover {
+  border-color: var(--border-strong);
+  background: var(--hover);
+}
+.mh-card:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+}
+.mh-pinned {
+  margin-bottom: 12px;
+  background: var(--surface-2);
+}
+.mh-main {
+  flex: 1;
+  min-width: 0;
+}
+.mh-name {
+  display: block;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ms-note {
+  margin: -4px 0 12px;
+  font-size: 12px;
+  color: var(--faint);
+}
+/* On a phone the workbook buttons wrap below the title. */
+@media (max-width: 640px) {
+  .ph-head:has(> .ms-actions) {
+    flex-wrap: wrap;
+  }
+  .ms-actions {
+    flex-basis: 100%;
+    justify-content: flex-start;
+    margin-left: 0;
+  }
+}

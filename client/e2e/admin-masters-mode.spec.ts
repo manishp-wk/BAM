@@ -103,12 +103,14 @@ test("mui_8_t06 toggle round-trip: Admin -> Admin Masters -> Admin, same session
 
   await page.getByRole("link", { name: "Project 2" }).click();
   await slow(page).toHaveURL(/\/admin\/masters\/projects\/0190f3a2/);
-  await slow(page.getByText("Project 2: Masters")).toBeVisible();
+  // On a masters page NAVIGATE is the Masters tree (#972 PR 2): back to all projects, then the tenant masters.
+  await slow(side.locator(".mt-scope")).toHaveText("Project 2");
   await shot(page, "03-project-masters");
 
+  await side.getByRole("link", { name: "All projects" }).click();
   await side.getByRole("link", { name: "Tenant masters" }).click();
-  await slow(page).toHaveURL(/\/admin\/masters\/tenant$/);
-  await slow(page.getByRole("tab", { name: "Rules" })).toBeVisible();
+  await slow(page).toHaveURL(/\/admin\/masters\/tenant\/organization$/);
+  await slow(side.getByRole("link", { name: /^Rules Engine/ })).toBeVisible();
   await shot(page, "04-tenant-masters");
 
   await toggle.getByRole("link", { name: "Admin", exact: true }).click();
@@ -164,8 +166,7 @@ test("mui_8_t06 a project's masters: non-UUID and cross-tenant ids are not-found
   await slow(page.getByText("Not found", { exact: true }).first()).toBeVisible();
   await shot(page, "08-project-not-found");
 
-  await page.goto(`/admin/masters/projects/${PROJECTS[0]!.id}`);
-  await page.getByRole("tab", { name: "Rules" }).click();
+  await page.goto(`/admin/masters/projects/${PROJECTS[0]!.id}/rules`);
   await slow
     .poll(() =>
       seen.some((p) => p.startsWith("/admin/masters/RULES?") && p.includes("project_id=")),
@@ -200,8 +201,8 @@ for (const width of [320, 390]) {
     for (const [path, name] of [
       ["/admin/projects", "admin"],
       ["/admin/masters", "masters-home"],
-      [`/admin/masters/projects/${PROJECTS[0]!.id}`, "project-masters"],
-      ["/admin/masters/tenant", "tenant-masters"],
+      [`/admin/masters/projects/${PROJECTS[0]!.id}/organization`, "project-masters"],
+      ["/admin/masters/tenant/organization", "tenant-masters"],
     ] as const) {
       await page.goto(path);
       // on phones the Admin mode switch lives in the NAVIGATE drawer (#972 1b)
@@ -220,3 +221,102 @@ for (const width of [320, 390]) {
     }
   });
 }
+
+test("mui_9_t11 a deep link opens its master; the back button returns to the previous one", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(180_000);
+  await signInAs(page, "sbam-admin", baseURL!);
+  await fakeApi(page);
+  const base = `/admin/masters/projects/${PROJECTS[0]!.id}`;
+  await page.goto(`${base}/skills`);
+  const tree = page.getByRole("navigation", { name: "Masters" });
+  await slow(page.getByRole("heading", { level: 1 })).toContainText("Skills");
+  await slow(tree.getByRole("link", { name: /^Skills/ })).toHaveAttribute("aria-current", "page");
+  await tree.getByRole("link", { name: /^Organisations/ }).click();
+  await slow(page).toHaveURL(`${baseURL}${base}/organization`);
+  await slow(page.getByRole("heading", { level: 1 })).toContainText("Organisations");
+  await page.goBack();
+  await slow(page).toHaveURL(`${baseURL}${base}/skills`);
+  await slow(page.getByRole("heading", { level: 1 })).toContainText("Skills");
+});
+
+test("mui_9_t14 masters home: Tenant masters card first, project cards, search, archived, loading and error", async ({
+  page,
+  baseURL,
+}) => {
+  await signInAs(page, "sbam-admin", baseURL!);
+  await fakeApi(page);
+  await page.goto("/admin/masters");
+  const cards = page.locator(".mh-card");
+  await slow(cards).toHaveCount(3); // the tenant card + 2 active projects
+  await expect(cards.first()).toContainText("Tenant masters");
+  await expect(cards.first()).toHaveAttribute("href", "/admin/masters/tenant");
+  await expect(cards.nth(1)).toContainText("Project 2"); // newest first
+  await expect(cards.nth(1).locator(".pill")).toHaveText("Active");
+  await page.getByLabel("Show archived").check();
+  await slow(cards).toHaveCount(4);
+  await expect(page.locator(".mh-card", { hasText: "Project 3" }).locator(".pill")).toHaveText(
+    "Archived",
+  );
+  await page.getByLabel("Search projects").fill("project 1");
+  await slow(cards).toHaveCount(2); // the tenant card stays pinned
+
+  const loading = await page.context().newPage();
+  let release = () => {};
+  const gate = new Promise<void>((r) => (release = r));
+  await loading.route("**/api/proxy/api/v1/**", async (r) => {
+    await gate;
+    return json(r, { items: [], next_cursor: null });
+  });
+  await loading.goto("/admin/masters");
+  await slow(loading.locator(".ant-skeleton").first()).toBeVisible();
+  release();
+  await slow(loading.getByText(/No projects yet/)).toBeVisible();
+
+  const bad = await page.context().newPage();
+  await bad.route("**/api/proxy/api/v1/**", (r) =>
+    json(r, { title: "Down", status: 500, detail: "The database is down" }, 500),
+  );
+  await bad.goto("/admin/masters");
+  await slow(bad.getByText(/The database is down/)).toBeVisible();
+  await expect(bad.locator(".mh-card").first()).toContainText("Tenant masters");
+});
+
+test("mui_9_t12 at 1440 the header title is never cut, and the breadcrumb names the project and the master", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(180_000);
+  await signInAs(page, "sbam-admin", baseURL!);
+  await fakeApi(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });
+  for (const [slug, label] of [
+    ["organization", "Organisations"],
+    ["rules", "Rules Engine"],
+    ["skills", "Skills"],
+    ["tools", "Tool Factory"],
+    ["documents", "Documents"],
+  ] as const) {
+    await page.goto(`/admin/masters/projects/${PROJECTS[0]!.id}/${slug}`);
+    await slow(page.locator(".ph-name")).toHaveText(label);
+    await slow(crumbs).toHaveText(`Admin MastersProject 1${label}`);
+    const cut = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>(".ph-kicker, .ph-name")]
+        .filter((e) => e.scrollWidth > e.clientWidth || e.getClientRects().length > 1)
+        .map((e) => e.textContent),
+    );
+    expect(cut, `${slug}: cut or wrapped`).toEqual([]);
+    // one line: the kicker is no taller than the title next to it
+    const [kicker, name] = await Promise.all(
+      [".ph-kicker", ".ph-name"].map((s) => page.locator(s).evaluate((e) => e.clientHeight)),
+    );
+    expect(kicker).toBeLessThanOrEqual(name! + 1);
+  }
+  await page.goto("/admin/masters/tenant/skills");
+  await slow(crumbs).toHaveText("Admin MastersTenant mastersSkills");
+  await page.goto("/admin/masters");
+  await slow(crumbs).toHaveText("Admin MastersProjects"); // the home keeps its own crumb
+});

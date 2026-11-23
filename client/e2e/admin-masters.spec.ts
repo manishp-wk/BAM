@@ -97,6 +97,17 @@ const report = (mode: string, applied: boolean) => ({
   statuses: { PROPOSED: 1 },
 });
 
+const PROJECT = {
+  id: "0190f3a2-7b1c-7d4e-8f00-000000000001",
+  tenant_id: "0190f3a2-7b1c-7d4e-8f00-0000000000aa",
+  name: "Project 1",
+  client_name: null,
+  status: "ACTIVE",
+  row_version: 1,
+  created_at: "2026-10-14T10:00:00Z",
+  updated_at: "2026-10-14T10:00:00Z",
+};
+
 /** The masters API in memory; `onImport` answers POST /admin/masters/import by mode. */
 async function fakeMasters(
   page: Page,
@@ -110,6 +121,8 @@ async function fakeMasters(
     const path = new URL(req.url()).pathname.replace("/api/proxy/api/v1", "");
     if (path === "/admin/master-types") return json(route, LAYOUT);
     if (path === "/admin/filetypes") return json(route, FILETYPES);
+    if (path === `/admin/projects/${PROJECT.id}`) return json(route, PROJECT);
+    if (path === "/admin/masters/export") return route.fulfill({ body: "xlsx" });
     if (req.method() === "POST" && path === "/admin/masters/import") {
       const mode = /name="mode"\r\n\r\n([\w-]+)/.exec(req.postData() ?? "")?.[1] ?? "";
       modes.push(mode);
@@ -194,24 +207,29 @@ test("e3_10 FDE on /admin/masters gets Forbidden and no data request", async ({
   expect(apiCalls).toEqual([]);
 });
 
-test("e3_10 the tabs; Filetype has no edit controls", async ({ page, baseURL }) => {
+test("mui_9_t12 no README or Filetype tab; workbook buttons in the header; Export sends project_id", async ({
+  page,
+  baseURL,
+}) => {
   await signInAs(page, "sbam-admin", baseURL!);
   await fakeMasters(page, () => ({ body: {} }));
   await page.goto("/admin/masters/tenant");
-  await expect(page.getByRole("tab")).toHaveText([
-    "README",
-    "Organization",
-    "Rules",
-    "Skills",
-    "Tool Factory",
-    "Documents",
-    "Filetype",
-  ]);
-  await page.getByRole("tab", { name: "Filetype" }).click();
-  const panel = page.getByRole("tabpanel");
-  await expect(panel.getByText("Filetype #1", { exact: true })).toBeVisible();
-  await expect(panel.getByText("pdf-text")).toBeVisible();
-  await expect(panel.getByRole("button", { name: /Add Row|Edit/ })).toHaveCount(0);
+  await expect(page).toHaveURL(/\/admin\/masters\/tenant\/organization$/); // Organisations is the default
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Organisations");
+  await expect(page.getByRole("tab")).toHaveCount(0);
+  await expect(page.getByText(LAYOUT.readme.title)).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Masters" })).not.toContainText("Filetype");
+  const head = page.locator(".ph-head");
+  for (const name of [/Download template/, /Export/, /Import workbook/])
+    await expect(head.getByRole("button", { name })).toBeVisible();
+
+  const exported = page.waitForRequest((r) => r.url().includes("/admin/masters/export"));
+  await page.goto(`/admin/masters/projects/${PROJECT.id}/skills`);
+  await page
+    .locator(".ph-head")
+    .getByRole("button", { name: /Export/ })
+    .click();
+  expect(new URL((await exported).url()).searchParams.get("project_id")).toBe(PROJECT.id);
 });
 
 test("e3_10_t01 import: validate -> preview -> apply, then the entries are visible", async ({
@@ -220,8 +238,7 @@ test("e3_10_t01 import: validate -> preview -> apply, then the entries are visib
 }) => {
   await signInAs(page, "sbam-admin", baseURL!);
   const { modes } = await fakeMasters(page, (mode) => ({ body: report(mode, mode === "upsert") }));
-  await page.goto("/admin/masters/tenant");
-  await page.getByRole("tab", { name: "Rules" }).click();
+  await page.goto("/admin/masters/tenant/rules");
   await expect(page.getByText(/No Rules entries yet/)).toBeVisible();
 
   const dialog = await chooseAndValidate(page);
@@ -271,7 +288,7 @@ test("e3_10_t02 reordered Skills columns: diff table, Apply disabled", async ({
       ],
     },
   }));
-  await page.goto("/admin/masters/tenant");
+  await page.goto("/admin/masters/tenant/skills"); // a deep link: no redirect racing the click
   const dialog = await chooseAndValidate(page);
   await expect(
     dialog.getByText("The workbook does not have the Masters 0.3 structure"),
@@ -287,9 +304,8 @@ test("e3_11_t01 upload and route: Organization (Evidence / media), chips progres
 }) => {
   await signInAs(page, "sbam-admin", baseURL!);
   await fakeMasters(page, () => ({ body: {} }));
-  await page.goto("/admin/masters/tenant");
-  await page.getByRole("tab", { name: "Documents" }).click();
-  const panel = page.getByRole("tabpanel");
+  await page.goto("/admin/masters/tenant/documents");
+  const panel = page.locator(".ph-body");
   await expect(panel.getByText(/No master documents yet/)).toBeVisible();
   await panel.locator('input[type="file"]').setInputFiles({
     name: "certification.png",
@@ -309,9 +325,8 @@ test("e3_11_t02 override to Skills is persisted: reload shows Skills with ADMIN_
 }) => {
   await signInAs(page, "sbam-admin", baseURL!);
   await fakeMasters(page, () => ({ body: {} }));
-  await page.goto("/admin/masters/tenant");
-  await page.getByRole("tab", { name: "Documents" }).click();
-  const panel = page.getByRole("tabpanel");
+  await page.goto("/admin/masters/tenant/documents");
+  const panel = page.locator(".ph-body");
   await panel.locator('input[type="file"]').setInputFiles({
     name: "certification.png",
     mimeType: "image/png",
@@ -326,8 +341,7 @@ test("e3_11_t02 override to Skills is persisted: reload shows Skills with ADMIN_
   await expect(panel.getByText("ADMIN_OVERRIDE")).toBeVisible();
 
   await page.reload();
-  await page.getByRole("tab", { name: "Documents" }).click();
-  const row = page.getByRole("tabpanel").getByRole("row", { name: /certification\.png/ });
+  const row = page.locator(".ph-body").getByRole("row", { name: /certification\.png/ });
   await expect(row.getByText("Skills", { exact: true })).toBeVisible();
   await expect(row.getByText("ADMIN_OVERRIDE")).toBeVisible();
 });
