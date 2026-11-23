@@ -16,6 +16,7 @@ import {
   RULE_STATUSES,
   RULE_TYPES,
   ruleCategory,
+  ruleOfOrg,
   ruleSkills,
   ruleStatus,
   workflowMap,
@@ -28,7 +29,17 @@ const CATEGORIES = [...RULE_TYPES, OTHER];
  * count per skill, the rules as an AG Grid (status and category filters, a new version per edit,
  * retire) and the editor drawer with its Rule and Prompts tabs. Every write goes through the API.
  */
-export function RulesEngine({ info, projectId }: { info: MasterTypeInfo; projectId?: string }) {
+export function RulesEngine({
+  info,
+  projectId,
+  org: orgParam,
+}: {
+  info: MasterTypeInfo;
+  projectId?: string;
+  /** From the Organisations "N rules" button (?org=): only that org's rules. */
+  org?: string;
+}) {
+  const [org, setOrg] = useState(orgParam ?? "");
   const [skill, setSkill] = useState<string | null>(null);
   const [categories, setCategories] = useState<string[]>([]);
   const [statuses, setStatuses] = useState<string[]>([]);
@@ -41,10 +52,11 @@ export function RulesEngine({ info, projectId }: { info: MasterTypeInfo; project
   );
   const rowFilter = useMemo(
     () => (e: MasterEntry) =>
+      (!org || ruleOfOrg(e, org)) &&
       (!skill || ruleSkills(e).includes(skill.toUpperCase())) &&
       (!categories.length || categories.includes(ruleCategory(e))) &&
       (!statuses.length || statuses.includes(ruleStatus(e))),
-    [skill, categories, statuses],
+    [org, skill, categories, statuses],
   );
 
   const toolbar = (
@@ -73,7 +85,16 @@ export function RulesEngine({ info, projectId }: { info: MasterTypeInfo; project
           ))}
         </Flex>
       )}
-      <Flex gap={8} wrap style={{ marginTop: 8 }}>
+      <Flex gap={8} wrap align="center" style={{ marginTop: 8 }}>
+        {org && (
+          <Tag
+            closable
+            onClose={() => setOrg("")}
+            closeIcon={<span aria-label="Show every org">×</span>}
+          >
+            Organisation {org}
+          </Tag>
+        )}
         <Select
           mode="multiple"
           allowClear

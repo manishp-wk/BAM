@@ -8,6 +8,7 @@ import { fakeApi, problem, renderWithRefine } from "../projects/test-harness";
 import { MasterGridPanel } from "./master-grid-panel";
 import { entry, info } from "./test-fixtures";
 import { ToolFactory } from "./tool-factory";
+import { agentType } from "./master-grid";
 
 // jsdom can't lay out AG Grid's virtual rows; the rendered grid is covered by e2e/admin-masters-grids.spec.ts.
 // The stub hands the panel's real actions to plain buttons.
@@ -231,7 +232,7 @@ describe("MUI-4 masters grid panel", () => {
     }
   }, 15_000);
 
-  test("mui4_t11 Tool Factory: Tools, Agents and Assistants views and category toggles", async () => {
+  test("mui4_t11 mui_9_t19 Tool Factory: one A-Z toggle row with counts, kinds filter Agents, categories filter Tools", async () => {
     const TOOLS = info("TOOLING", "Tooling", [
       ["Tooling ID", "tooling_id", ""],
       ["Category", "category", ""],
@@ -254,24 +255,73 @@ describe("MUI-4 masters grid panel", () => {
         stable_id: id,
         payload: { agent_id: id, kind },
       });
-    fakeApi({
-      "GET /admin/masters/TOOLING": { body: { items: [t("T-1", "API"), t("T-2", "MCP")] } },
+    const { calls } = fakeApi({
+      "GET /admin/masters/TOOLING": {
+        body: { items: [t("T-1", "MCP"), t("T-2", "API"), t("T-3", "API")] },
+      },
       "GET /admin/masters/AGENTS": {
-        body: { items: [a("AG-01", "Agent"), a("AS-01", "Assistant")] },
+        body: { items: [a("AG-01", "Agent"), a("AS-01", "Assistant"), a("AS-02", "Assistant")] },
+      },
+      "POST /admin/masters/AGENTS/bulk": {
+        body: {
+          master_type: "AGENTS",
+          mode: "upsert",
+          applied: true,
+          created: ["AS-03"],
+          skipped_exact: 0,
+          conflicts: [],
+          errors: [],
+        },
       },
     });
     renderWithRefine(<ToolFactory tools={TOOLS} agents={AGENTS} />);
     expect(await screen.findByText("T-1")).toBeDefined();
-    expect(screen.getByText("T-2")).toBeDefined();
-    fireEvent.click(await screen.findByText("MCP")); // the category toggle
+    const row = screen.getByRole("group", { name: "Tool Factory" });
+    await waitFor(() =>
+      expect(
+        within(row)
+          .getAllByRole("button")
+          .map((b) => b.textContent),
+      ).toEqual(["Agents1", "API2", "Assistants2", "MCP1"]),
+    );
+    expect(screen.queryByRole("radiogroup")).toBeNull(); // the Segmented control is gone
+    // Import is pinned right of the row, outside the scrolling toggles
+    expect(within(row).queryByRole("button", { name: /import/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /import/i })).toBeDefined();
+
+    fireEvent.click(within(row).getByText("API"));
     await waitFor(() => expect(screen.queryByText("T-1")).toBeNull());
     expect(screen.getByText("T-2")).toBeDefined();
-    fireEvent.click(screen.getByText("Assistants"));
+    expect(within(row).getByText("API").closest("button")!.getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+
+    fireEvent.click(within(row).getByText("Assistants")); // a kind clears the categories
     expect(await screen.findByText("AS-01")).toBeDefined();
     expect(screen.queryByText("AG-01")).toBeNull();
-    fireEvent.click(screen.getByText("Agents"));
+    expect(screen.queryByText("T-2")).toBeNull();
+    expect(within(row).getByText("API").closest("button")!.getAttribute("aria-pressed")).toBe(
+      "false",
+    );
+    fireEvent.click(screen.getByText("add 3")); // a new row under Assistants is an Assistant
+    await waitFor(() => expect(calls.some((c) => c.path.includes("/AGENTS/bulk"))).toBe(true));
+    const bulk = calls.find((c) => c.path.includes("/AGENTS/bulk"))!;
+    expect(JSON.parse(String(bulk.init.body)).rows[0]).toEqual({ kind: "Assistant", agent_id: "" });
+
+    fireEvent.click(within(row).getByText("Agents")); // both kinds together
     expect(await screen.findByText("AG-01")).toBeDefined();
-    expect(within(document.body).queryByText("AS-01")).toBeNull();
+    expect(screen.getByText("AS-01")).toBeDefined();
+    fireEvent.click(within(row).getByText("Assistants"));
+    await waitFor(() => expect(screen.queryByText("AS-01")).toBeNull());
+    expect(screen.getByText("AG-01")).toBeDefined();
+  });
+
+  test("mui_9_t19 an agent's Type shows as Internal, External (stored Third-party) or Proposed", () => {
+    expect(agentType("Third-party")).toBe("External");
+    expect(agentType("external")).toBe("External");
+    expect(agentType("Internal")).toBe("Internal");
+    expect(agentType("Proposed (new)")).toBe("Proposed");
+    expect(agentType("")).toBe("");
   });
 
   test("mui4_t12 the add drawer prefills the Assistant kind and a 0.3 Status column is saved as its word", async () => {
