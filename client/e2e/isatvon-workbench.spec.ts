@@ -5,7 +5,68 @@ import { expect, test, type Page, type Request, type Route } from "@playwright/t
 
 const PROJECT = "0190f3a2-7b1c-7d4e-8f00-000000000001";
 const WORKFLOW = "0190f3a2-7b1c-7d4e-8f00-0000000000c1";
-const PAGE = `/projects/${PROJECT}/workflows/${WORKFLOW}/isatvon`;
+// The grid is the workbench's Grid screen (#716); the old /workflows/{id}/isatvon route redirects there.
+const PAGE = `/projects/${PROJECT}/workbench#/workbench/skills`;
+
+// The reads the workbench makes to open, answered here; true when this path was one of them.
+const SOW_VERSION = {
+  id: "0190f3a2-7b1c-7d4e-8f00-00000000b0a1",
+  version: 1,
+  status: "APPROVED",
+  created_at: "2026-11-09T10:00:00Z",
+  author: "fde",
+};
+const PROJECT_ROW = {
+  id: PROJECT,
+  tenant_id: "0190f3a2-7b1c-7d4e-8f00-0000000000aa",
+  name: "EMS RFQ costing",
+  client_name: null,
+  description: null,
+  context_notes: null,
+  status: "ACTIVE",
+  pipeline_state: "WORKFLOW_CREATED",
+  row_version: 1,
+  created_at: "2026-10-01T10:00:00Z",
+  updated_at: "2026-10-02T10:00:00Z",
+};
+const WORKFLOW_ROW = {
+  id: WORKFLOW,
+  project_id: PROJECT,
+  sow_version_id: "v1",
+  name: "Onboarding",
+  version: "1.0.0",
+  state: "ISATVON_REVIEW",
+  created_at: "2026-11-10T10:00:00Z",
+};
+const DOCUMENT_ROW = {
+  id: "d1",
+  title: "rfq.pdf",
+  state: "PARSED",
+  size: 52_000,
+  mime: "application/pdf",
+  sha256: "x",
+  created_at: "2026-11-09T10:00:00Z",
+};
+function workbenchReads(route: Route, path: string): boolean {
+  const reply = (body: unknown) => {
+    void json(route, body);
+    return true;
+  };
+  if (path === "/projects") return reply({ items: [PROJECT_ROW] });
+  if (path === `/projects/${PROJECT}/workflows`) return reply({ items: [WORKFLOW_ROW] });
+  if (path.startsWith(`/projects/${PROJECT}/documents`))
+    return reply({ items: [DOCUMENT_ROW], next_cursor: null });
+  if (path === `/projects/${PROJECT}/pipeline`)
+    return reply({
+      state: "WORKFLOW_CREATED",
+      steps: [{ name: "parse", started_at: "2026-11-09T10:01:00Z" }],
+      counts: { uploaded: 1, parsed: 1, rejected: 0, failed: 0 },
+    });
+  if (path === `/projects/${PROJECT}/knowledge`) return reply({ versions: [] });
+  if (path === `/projects/${PROJECT}/sow`)
+    return reply({ sow_id: "s1", current: SOW_VERSION, approved: SOW_VERSION, etag: '"1"' });
+  return false;
+}
 
 const json = (route: Route, body: unknown, status = 200) =>
   route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
@@ -119,6 +180,7 @@ async function open(
   await page.route("**/api/proxy/api/v1/**", (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname.replace("/api/proxy/api/v1", "");
+    if (workbenchReads(route, path)) return;
     if (path === "/schemas/isatvon/1.4") return json(route, SCHEMA);
     if (path.endsWith("/macro-skills"))
       return json(route, typeof body === "function" ? (body as () => unknown)() : body);
@@ -128,6 +190,8 @@ async function open(
     if (handled) return handled;
     return json(route, { type: "about:blank", title: "Not found", status: 404 }, 404);
   });
+  // The grid shares the screen with the workbench's other panes; a wide window keeps its right-hand columns drawn.
+  await page.setViewportSize({ width: 2560, height: 1000 });
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(PAGE);
@@ -249,6 +313,7 @@ test("e8_7_t03 500 Sub-Skills across 40 macros render within 2 s and scroll", as
   await page.context().addCookies([{ name: "sbam_dev_roles", value: "sbam-fde", url: baseURL! }]);
   await page.route("**/api/proxy/api/v1/**", (route) => {
     const path = new URL(route.request().url()).pathname.replace("/api/proxy/api/v1", "");
+    if (workbenchReads(route, path)) return;
     if (path === "/schemas/isatvon/1.4") return json(route, SCHEMA);
     return json(route, tree(macros));
   });
@@ -551,7 +616,7 @@ test("Delete asks first, sends If-Match, and the row is gone after the reload", 
   );
   await expect(grid(page).getByText("Step 2", { exact: true })).toBeVisible();
   await grid(page).getByRole("button", { name: "Delete MS01.2_step_2" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+  await page.locator(".ant-modal").getByRole("button", { name: "Delete" }).click();
   await expect(grid(page).getByText("Step 2", { exact: true })).toHaveCount(0);
   expect(deleted).toMatch(/\/sub-skills\/0190f3a2-7b1c-7d4e-8f00-000000001002$/);
   expect(ifMatch).toBe(`"${"a".repeat(64)}"`);
@@ -571,14 +636,14 @@ test("Regenerate a Sub-Skill sends the hint; a busy Macro answers 409", async ({
   });
   await grid(page).getByRole("button", { name: "Regenerate MS01.1_step_1" }).click();
   await page.getByRole("textbox", { name: "Hint" }).fill("split the approval step out");
-  await page.getByRole("dialog").getByRole("button", { name: "Regenerate" }).click();
+  await page.locator(".ant-modal").getByRole("button", { name: "Regenerate" }).click();
   await expect(page.getByText("Regenerating MS01.1_step_1…")).toBeVisible();
   expect(sent[0]).toMatchObject({ body: { hint: "split the approval step out" } });
   expect(sent[0]!.path).toContain("/sub-skills/");
   expect(sent[0]!.key).toBeTruthy();
 
   await grid(page).getByRole("button", { name: "Regenerate MS01 Macro 1" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Regenerate" }).click();
+  await page.locator(".ant-modal").getByRole("button", { name: "Regenerate" }).click();
   await expect(page.getByText("The Workflow is building")).toBeVisible();
   expect(sent[1]).toMatchObject({ body: {} });
 });
