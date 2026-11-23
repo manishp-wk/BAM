@@ -16,6 +16,8 @@ from rbac_world import HOOK_SECRET, World
 from sbam_api.core.ids import uuid7
 
 UPLOAD_BODY = {"files": [{"name": "spec.pdf", "size": 1024, "mime": "application/pdf"}]}
+# tusd calls the hook on the unpublished internal listener (#219); the public port answers 404.
+INTERNAL_HOOK = "http://testserver:8001/api/v1/internal/tusd/hooks"
 
 
 @pytest.fixture
@@ -255,7 +257,7 @@ def test_e2_7_t07_tenant_list_is_for_the_platform_operator_alone(world: World) -
 
 @pytest.mark.parametrize("role", ["fde_a_assigned", "admin_a", "super_admin", "anon"])
 def test_e2_7_t08_tusd_hook_with_user_token_and_no_secret_is_401(world: World, role: str) -> None:
-    res = world.call("POST", "/internal/tusd/hooks", role, json={"Type": "pre-create"})
+    res = world.call("POST", INTERNAL_HOOK, role, json={"Type": "pre-create"})
 
     assert res.status_code == 401
     assert res.json()["code"] == "UNAUTHENTICATED"
@@ -265,7 +267,7 @@ def test_e2_7_t08_tusd_hook_with_user_token_and_no_secret_is_401(world: World, r
 def test_e2_7_t08_tusd_hook_with_user_token_and_wrong_secret_is_401(world: World) -> None:
     res = world.call(
         "POST",
-        "/internal/tusd/hooks",
+        INTERNAL_HOOK,
         "fde_a_assigned",
         headers={"x-tusd-hook-secret": HOOK_SECRET[:-1] + "!"},
         json={"Type": "pre-create"},
@@ -277,7 +279,7 @@ def test_e2_7_t08_tusd_hook_with_user_token_and_wrong_secret_is_401(world: World
 def test_e2_7_t08_tusd_hook_accepts_the_secret_without_any_user_token(world: World) -> None:
     res = world.call(
         "POST",
-        "/internal/tusd/hooks",
+        INTERNAL_HOOK,
         "anon",
         headers={"x-tusd-hook-secret": HOOK_SECRET},
         json={"Type": "unrecognised-event"},
