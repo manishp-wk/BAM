@@ -180,8 +180,13 @@ const SLUG: Record<string, string> = {
 };
 /** Opens a master by its deep link on the current masters page; returns the workspace body. */
 export const openTab = async (page: Page, name: string, grid = true) => {
-  // Go straight to the master's deep link. Waiting for the bare page's redirect to /organization
-  // first raced it under load (page.waitForURL: net::ERR_ABORTED, #972 mui4_t17 in CI).
+  // Under next dev, goto("/admin/masters/tenant") returns before its redirect to /organization runs as a
+  // client navigation, and a goto issued meanwhile is aborted by it (net::ERR_ABORTED). So wait for the
+  // redirect to land by polling the URL (waitForURL also waits for "load", and failed the same way: #972
+  // mui4_t17 in CI), then go to the master's deep link.
+  await expect(page).toHaveURL(/\/admin\/masters\/(tenant|projects\/[^/?#]+)\/\w+/, {
+    timeout: 45_000,
+  });
   const m = page
     .url()
     .match(/^(.*\/admin\/masters\/(?:tenant|projects\/[^/?#]+))(?:\/\w+)?\/?(?:[?#].*)?$/);
