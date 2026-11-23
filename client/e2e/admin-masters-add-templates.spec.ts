@@ -141,7 +141,11 @@ test("mui5_t38 Use your own: a csv is parsed by BAM, previewed and replaces the 
   // the columns match Assets better than the selected Employee list
   await expect(upload.getByText(/match the Assets \(Hardware\) template better/)).toBeVisible();
   await upload.getByRole("combobox", { name: "List" }).click({ force: true });
-  await page.locator(".ant-select-item-option").filter({ hasText: "Assets (Hardware)" }).click();
+  // Only the OPEN list: antd keeps closed dropdowns in the page (hidden), and an unscoped filter
+  // can resolve to one of those, which then never becomes visible (#784 mui5_t38 in CI).
+  const open = page.locator(".ant-select-dropdown:not(.ant-select-dropdown-hidden)");
+  await expect(open).toBeVisible();
+  await open.locator(".ant-select-item-option").filter({ hasText: "Assets (Hardware)" }).click();
   await expect(upload.getByText(/match the .* template better/)).toHaveCount(0);
   await expect(upload.getByRole("table", { name: "New columns" })).toContainText("SitePune");
   await upload.getByRole("button", { name: "Replace template" }).click();
