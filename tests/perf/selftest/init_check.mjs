@@ -11,9 +11,9 @@ import { pathToFileURL } from "node:url";
 
 const stub = `
 const fn = () => ({});
-export default { get: fn, post: fn, patch: fn, batch: () => [], CookieJar: class {},
+export default { get: (url) => (globalThis.__GET ? globalThis.__GET(url) : {}), post: (url) => { (globalThis.__POSTS ||= []).push(url); return { status: 202 }; }, patch: fn, batch: () => [], CookieJar: class {},
   expectedStatuses: (...s) => s, randomBytes: () => new ArrayBuffer(8), sha256: () => "", hexEncode: () => "", b64encode: () => "",
-  test: { abort() {} }, vu: {}, scenario: {} };
+  test: { abort(msg) { throw new Error("aborted: " + msg); } }, vu: {}, scenario: {} };
 export const check = () => true, sleep = () => {};
 export class Counter { add() {} } export class Trend { add() {} } export class Rate { add() {} }
 export class Gauge { add() {} }
@@ -58,6 +58,47 @@ const t05 = await load("t05-ingestion.js", ENV);
 assert.deepEqual(t05.options.thresholds.ingest_documents_parsed, ["rate==1"]);
 assert.equal(t05.options.scenarios.upload.vus, 20);
 console.log("init_check: OK t05-ingestion.js", JSON.stringify(t05.options.thresholds));
+
+// T05 bug (2026-11-23 laptop run, 3/20 "parsed"): file names must not depend on per-VU init. k6 runs
+// module code once per VU; setup() runs once and hands its result to every VU. Two module instances
+// loaded apart (an upload VU and the settle VU) must name the same files from setup's data.
+const project = (body) => (url) => ({ status: 200, json: () => body(url) });
+globalThis.__GET = project(() => ({ items: [], versions: [] }));
+const uploadVu = await load("t05-ingestion.js", ENV);
+await new Promise((r) => setTimeout(r, 5));
+const settleVu = await load("t05-ingestion.js", ENV);
+const data = uploadVu.setup();
+const names = (vu) => Array.from({ length: 20 }, (_, i) => vu.nameOf(data.run, i));
+assert.deepEqual(names(uploadVu), names(settleVu));
+assert.equal(new Set(names(uploadVu)).size, 20);
+// ...and it needs a fresh project: no knowledge version (else uploads start no new build), no workflow
+globalThis.__GET = project((url) => ({ items: [], versions: url.endsWith("/knowledge") ? [{ status: "READY" }] : [] }));
+assert.throws(() => settleVu.setup(), /already has knowledge/);
+globalThis.__GET = project((url) => ({ items: url.endsWith("/workflows") ? [{}] : [], versions: [] }));
+assert.throws(() => settleVu.setup(), /already has a workflow/);
+
+// KNOWLEDGE gate (2026-11-23 re-run: a real knowledge build of 300 MB had to be cancelled to cap the
+// LLM spend): without -e KNOWLEDGE=1, T05 stops once all 20 are PARSED and never calls pipeline/start.
+const settled = (run) => (url) => ({
+  status: 200,
+  json: () =>
+    url.endsWith("/knowledge")
+      ? { versions: [{ status: "READY" }] }
+      : { items: Array.from({ length: 20 }, (_, i) => ({ title: settleVu.nameOf(run, i), state: "PARSED" })) },
+});
+globalThis.__GET = settled(data.run);
+globalThis.__POSTS = [];
+assert.equal(settleVu.KNOWLEDGE, false);
+settleVu.settle(Date.now(), data.run);
+assert.deepEqual(globalThis.__POSTS, []);
+const withKnowledge = await load("t05-ingestion.js", { ...ENV, KNOWLEDGE: "1" });
+assert.equal(withKnowledge.KNOWLEDGE, true);
+withKnowledge.settle(Date.now(), data.run);
+assert.ok(globalThis.__POSTS.some((u) => u.endsWith("/pipeline/start")));
+delete globalThis.__POSTS;
+delete globalThis.__GET;
+console.log("init_check: OK t05 starts the knowledge build only with KNOWLEDGE=1");
+console.log("init_check: OK t05 names come from setup(); setup refuses a project with knowledge or a workflow");
 
 const t03 = await load("t03-t04-parallel-builds.js", ENV);
 assert.deepEqual(t03.options.thresholds.build_gates_s, ["max<300"]);
