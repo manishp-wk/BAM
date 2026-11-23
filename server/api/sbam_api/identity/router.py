@@ -92,8 +92,16 @@ def patch_tenant(
     response: Response,
     if_match: Annotated[str | None, Header()] = None,
 ) -> TenantOut:
+    auth = _auth(request)
     tenant = service.set_tenant_status(
-        session, _auth(request).audit, user.keycloak_sub, tenant_id, body.status, if_match
+        session,
+        auth.audit,
+        user.keycloak_sub,
+        tenant_id,
+        body.status,
+        if_match,
+        users=auth.users,
+        invalidate=auth.state_cache.invalidate,
     )
     response.headers["ETag"] = etag(tenant.row_version)
     return _out(tenant)

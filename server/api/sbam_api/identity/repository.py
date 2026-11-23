@@ -112,6 +112,33 @@ def clear_idp_sync(session: Session, user_id: uuid.UUID, stamp: datetime) -> Non
     )
 
 
+def mark_tenant_for_idp_sync(
+    session: Session, tenant_id: uuid.UUID, now: datetime
+) -> list[uuid.UUID]:
+    """A suspended tenant (#795): mark each of its ACTIVE or INVITED users for Keycloak convergence
+    (the A-13 mark), so their sessions are ended after the commit and the relay retries a failure.
+    A user already pending keeps its mark and its held roles; a newly marked one holds its current
+    roles (Keycloak has them). Bulk UPDATEs leave `row_version` (the ETag) alone. Returns their ids,
+    oldest mark first, as the relay takes them."""
+    live = (
+        User.tenant_id == tenant_id,
+        User.status.in_([UserStatus.ACTIVE.value, UserStatus.INVITED.value]),
+    )
+    session.execute(
+        update(User)
+        .where(*live, User.idp_sync_pending_at.is_(None))
+        .values(idp_sync_pending_at=now, idp_synced_roles=User.portal_roles)
+    )
+    return list(
+        session.scalars(select(User.id).where(*live).order_by(User.idp_sync_pending_at, User.id))
+    )
+
+
+def subs_of(session: Session, user_ids: list[uuid.UUID]) -> list[str]:
+    """The Keycloak subjects of these users (the auth-state cache's key)."""
+    return list(session.scalars(select(User.keycloak_sub).where(User.id.in_(user_ids))))
+
+
 class UserRepository(TenantScopedRepository[User]):
     model = User
 
