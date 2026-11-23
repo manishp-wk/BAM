@@ -7,73 +7,84 @@ import {
 } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 
+import type {
+  CoverageStatus,
+  KnowledgeVersionState,
+  ProjectPipelineState,
+  SourceStatus,
+  SowVersionState,
+  SubSkillState,
+  WorkflowState,
+} from "@/contracts";
+
 import "./ui-kit.css";
 
-// ponytail: hand-listed from TD §14 until #23/#33 generate the state enums into src/contracts;
-// then type `status` with the generated union and import the list instead.
-export const WORKFLOW_STATES = [
-  "CREATED",
-  "ISATVON_EXTRACTING",
-  "ISATVON_REVIEW",
-  "BUILDING",
-  "CERTIFYING",
-  "CERTIFIED",
-  "FROZEN",
-  "EXTRACTION_FAILED",
-  "NEEDS_FDE_REVIEW",
-  "WORKFLOW_VALIDATION_FAILED",
-  "CANCELLED",
-] as const;
+export type Tone = "ok" | "warn" | "err" | "info" | "muted";
 
-export const PIPELINE_STATES = [
-  "IDLE",
-  "INGESTING",
-  "KNOWLEDGE_BUILDING",
-  "SOW_GENERATING",
-  "SOW_REVIEW",
-  "SOW_APPROVED",
-  "WORKFLOW_CREATED",
-  "INGESTION_FAILED",
-  "KNOWLEDGE_FAILED",
-  "SOW_GENERATION_FAILED",
-] as const;
+/** Every state of every machine the UI shows a badge for, from the generated contracts (E1.18). */
+export type KnownState =
+  | ProjectPipelineState
+  | WorkflowState
+  | SubSkillState
+  | KnowledgeVersionState
+  | CoverageStatus
+  | SourceStatus
+  | SowVersionState;
 
-const COLOR: Record<string, string> = {
-  CREATED: "default",
-  IDLE: "default",
-  CANCELLED: "default",
-  ISATVON_EXTRACTING: "processing",
-  BUILDING: "processing",
-  CERTIFYING: "processing",
-  INGESTING: "processing",
-  KNOWLEDGE_BUILDING: "processing",
-  SOW_GENERATING: "processing",
-  ISATVON_REVIEW: "warning",
-  NEEDS_FDE_REVIEW: "warning",
-  SOW_REVIEW: "warning",
-  CERTIFIED: "success",
-  SOW_APPROVED: "success",
-  WORKFLOW_CREATED: "success",
-  FROZEN: "purple",
-  EXTRACTION_FAILED: "error",
-  WORKFLOW_VALIDATION_FAILED: "error",
-  INGESTION_FAILED: "error",
-  KNOWLEDGE_FAILED: "error",
-  SOW_GENERATION_FAILED: "error",
+// `satisfies` makes this a complete mapping: a state added to the contracts fails typecheck until it has a tone,
+// and a key that is no longer a state is rejected as an excess property.
+const STATE_TONE = {
+  // project pipeline (TD §14)
+  IDLE: "muted",
+  INGESTING: "info",
+  KNOWLEDGE_BUILDING: "info",
+  SOW_GENERATING: "info",
+  SOW_REVIEW: "warn",
+  SOW_APPROVED: "ok",
+  WORKFLOW_CREATED: "ok",
+  INGESTION_FAILED: "err",
+  KNOWLEDGE_FAILED: "err",
+  SOW_GENERATION_FAILED: "err",
+  CANCELLED: "muted",
+  // workflow
+  CREATED: "muted",
+  ISATVON_EXTRACTING: "info",
+  ISATVON_REVIEW: "warn",
+  BUILDING: "info",
+  CERTIFYING: "info",
+  CERTIFIED: "ok",
+  FROZEN: "info",
+  EXTRACTION_FAILED: "err",
+  NEEDS_FDE_REVIEW: "warn",
+  WORKFLOW_VALIDATION_FAILED: "err",
+  // sub-skill
+  DRAFT: "muted",
+  VALID: "ok",
+  INVALID: "err",
+  CORRECTING: "info",
+  TESTING: "info",
+  TESTING_BLOCKED: "warn",
+  DEPENDENCY_FAILED: "err",
+  BUILD_ERROR: "err",
+  INVALIDATED: "muted",
   // knowledge versions and their documents (E5.6)
-  READY: "success",
-  FAILED: "error",
-  OUTDATED: "default",
-  COVERED: "success",
-  CHUNKS_ONLY: "warning",
-  ADDED: "processing",
+  READY: "ok",
+  FAILED: "err",
+  OUTDATED: "muted",
+  COVERED: "ok",
+  CHUNKS_ONLY: "warn",
+  ADDED: "info",
   // SOW versions (E6.5 / E7.3)
-  GENERATED: "processing",
-  IN_REVIEW: "warning",
-  APPROVED: "success",
-  SUPERSEDED: "default",
-  GENERATION_FAILED: "error",
-};
+  GENERATED: "info",
+  IN_REVIEW: "warn",
+  APPROVED: "ok",
+  SUPERSEDED: "muted",
+  GENERATION_FAILED: "err",
+} as const satisfies Record<KnownState, Tone>;
+
+export const KNOWN_STATES = Object.keys(STATE_TONE) as KnownState[];
+
+const isKnown = (status: string): status is KnownState => Object.hasOwn(STATE_TONE, status);
 
 const label = (status: string) =>
   status
@@ -82,17 +93,6 @@ const label = (status: string) =>
     .replace(/^\w/, (c) => c.toUpperCase())
     .replace(/\b(sow|fde|isatvon)\b/gi, (w) => w.toUpperCase());
 
-export type Tone = "ok" | "warn" | "err" | "info" | "muted";
-
-// The antd tag colours above as Workbench pill tones (#972).
-const TONE: Record<string, Tone> = {
-  default: "muted",
-  processing: "info",
-  purple: "info",
-  warning: "warn",
-  success: "ok",
-  error: "err",
-};
 const ICON = {
   ok: IconCircleCheck,
   warn: IconAlertTriangle,
@@ -121,16 +121,16 @@ export function StatusPill({
   );
 }
 
-export function StatusBadge({ status }: { status: string }) {
-  const color = COLOR[status];
-  if (!color)
+// The API sends plain strings, so any string is accepted; KnownState keeps autocomplete for typed callers.
+export function StatusBadge({ status }: { status: KnownState | (string & {}) }) {
+  if (!isKnown(status))
     return (
       <StatusPill tone="muted" status="UNKNOWN">
         UNKNOWN
       </StatusPill>
     );
   return (
-    <StatusPill tone={TONE[color] ?? "muted"} status={status}>
+    <StatusPill tone={STATE_TONE[status]} status={status}>
       {label(status)}
     </StatusPill>
   );
