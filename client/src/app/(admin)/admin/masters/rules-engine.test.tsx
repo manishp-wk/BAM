@@ -96,7 +96,7 @@ describe("MUI-5 Rules Engine", () => {
     expect(screen.getByText("1 of 1 rows")).toBeDefined();
   });
 
-  test("mui_9 rules opened from an organisation (?org=) show only that org's rules, and the tag clears it", async () => {
+  test("mui_9_t24b rules opened from an organisation (?org=) show only that org's rules, and the tag clears it", async () => {
     const mapped = (r: MasterEntry, mapping: string) => ({
       ...r,
       payload: { ...r.payload, mapping_enforcement: mapping },

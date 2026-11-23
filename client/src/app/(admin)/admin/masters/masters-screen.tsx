@@ -7,6 +7,7 @@ import { useCustom, useInvalidate, useList } from "@refinedev/core";
 import { App, Button } from "antd";
 import type { ColDef } from "ag-grid-community";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
 import { PageHead } from "@/components/shell/page-head";
@@ -40,13 +41,10 @@ export function MastersScreen({
   master,
   projectId,
   projectName,
-  org,
 }: {
   master: MasterSlug;
   projectId?: string;
   projectName?: string;
-  /** ?org= on the rules route. */
-  org?: string;
 }) {
   const { message } = App.useApp();
   const [busy, setBusy] = useState<"export" | "template" | null>(null);
@@ -78,6 +76,7 @@ export function MastersScreen({
 
   const missing = <EmptyState message={`${MASTERS[master]} is not set up for this tenant.`} />;
   const orgInfo = infoOf("ORGANIZATION");
+  const org = useSearchParams()?.get("org"); // the Organisations "N rules" button
   const rules = infoOf("RULES");
   const skills = infoOf("SKILLS");
   const tools = infoOf("TOOLING");
@@ -92,7 +91,11 @@ export function MastersScreen({
   else if (master === "organization")
     body = orgInfo ? <OrgPanel info={orgInfo} projectId={projectId} base={base} /> : missing;
   else if (master === "rules")
-    body = rules ? <RulesEngine info={rules} projectId={projectId} org={org} /> : missing;
+    body = rules ? (
+      <RulesEngine info={rules} projectId={projectId} org={org ?? undefined} />
+    ) : (
+      missing
+    );
   else if (master === "skills")
     body = skills ? (
       <MasterGridPanel

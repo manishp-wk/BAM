@@ -429,7 +429,7 @@ test("mui_9_t17 mui_9_t18 the column Sort/Filter popup and the search panel with
   ).toBeVisible();
 });
 
-test("mui_9_t19 Tool Factory toggle row A-Z with counts, Import pinned right; Organisations rules button", async ({
+test("mui_9_t19 mui_9_t24b Tool Factory toggle row A-Z with counts, Import pinned right; Organisations rules button", async ({
   page,
 }) => {
   const { rows } = await fakeMasters(page);

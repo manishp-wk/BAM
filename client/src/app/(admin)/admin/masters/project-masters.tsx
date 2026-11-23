@@ -13,22 +13,12 @@ import { MastersScreen } from "./masters-screen";
  * One project's masters page (#869). The project is read first: a cross-tenant or unknown id is the API's 404,
  * shown as not-found, and the masters calls then carry `project_id`. Masters storage stays tenant-level this round.
  */
-export function ProjectMasters({
-  projectId,
-  master,
-  org,
-}: {
-  projectId: string;
-  master: MasterSlug;
-  org?: string;
-}) {
+export function ProjectMasters({ projectId, master }: { projectId: string; master: MasterSlug }) {
   const { result, query } = useOne<Project, ApiError>({
     resource: "admin/projects",
     id: projectId,
   });
   if (query.isLoading) return <LoadingState />;
   if (query.isError) return <ApiErrorState error={query.error} onRetry={() => query.refetch()} />;
-  return (
-    <MastersScreen master={master} projectId={projectId} projectName={result?.name} org={org} />
-  );
+  return <MastersScreen master={master} projectId={projectId} projectName={result?.name} />;
 }
