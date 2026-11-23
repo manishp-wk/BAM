@@ -180,9 +180,13 @@ const SLUG: Record<string, string> = {
 };
 /** Opens a master by its deep link on the current masters page; returns the workspace body. */
 export const openTab = async (page: Page, name: string, grid = true) => {
-  await page.waitForURL(/\/admin\/masters\/(tenant|projects\/[^/]+)\/\w+$/);
-  const base = page.url().replace(/\/\w+$/, "");
-  await page.goto(`${base}/${SLUG[name] ?? name}`);
+  // Go straight to the master's deep link. Waiting for the bare page's redirect to /organization
+  // first raced it under load (page.waitForURL: net::ERR_ABORTED, #972 mui4_t17 in CI).
+  const m = page
+    .url()
+    .match(/^(.*\/admin\/masters\/(?:tenant|projects\/[^/?#]+))(?:\/\w+)?\/?(?:[?#].*)?$/);
+  if (!m) throw new Error(`openTab: not on a masters page: ${page.url()}`);
+  await page.goto(`${m[1]}/${SLUG[name] ?? name}`);
   if (grid) await expect(page.locator(".ag-root").first()).toBeVisible({ timeout: 30_000 });
   return page.locator(".ph-body");
 };
