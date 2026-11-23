@@ -223,3 +223,21 @@ def test_adr0031_the_router_of_a_built_manifest_is_read_and_a_legacy_one_is_not_
     assert _built_router(built) == "Dify_Dynamic_Master_Router"
     assert _built_router({**block(TEMPORAL_ROUTER), "sbam_build_record": {}}) == TEMPORAL_ROUTER
     assert _built_router({"sbam_build_record": {}}) == ""  # built, but no router at all: refused
+
+
+def test_e14_1_t14_an_isatvon_change_needs_a_neutral_patch() -> None:
+    same = evaluate(evidence(approved_isatvon_sha256="sha256:a", final_isatvon_sha256="sha256:a"))
+    assert same.certified
+    changed = evaluate(
+        evidence(approved_isatvon_sha256="sha256:a", final_isatvon_sha256="sha256:b")
+    )
+    assert changed.reasons == ("ISATVON_CHANGED",)
+    patched = evaluate(
+        evidence(
+            approved_isatvon_sha256="sha256:a",
+            final_isatvon_sha256="sha256:b",
+            isatvon_patch_neutral=True,
+        )
+    )
+    assert patched.certified
+    assert evaluate(evidence()).certified  # a caller without ISATVON hashes is not judged
