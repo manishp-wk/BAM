@@ -230,6 +230,7 @@ function OrgPanel({
         colId: "org_rules",
         headerName: "Rules",
         width: 130,
+        pinned: "right",
         sortable: false,
         cellRenderer: RulesLink,
       } satisfies ColDef<MasterEntry>,

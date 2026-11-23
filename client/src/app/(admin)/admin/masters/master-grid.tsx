@@ -429,7 +429,9 @@ export default function MasterGrid({
     const cols = columnDefs(info, narrow, words);
     if (!extraColumn) return cols;
     const at = cols.findIndex((c) => c.colId === extraColumn.after);
-    cols.splice(at < 0 ? cols.length : at + 1, 0, extraColumn.def);
+    // Pinned like the actions column on a desktop, so it never hides behind a horizontal scroll; never on a phone.
+    const def = { ...extraColumn.def, pinned: narrow ? undefined : extraColumn.def.pinned };
+    cols.splice(at < 0 ? cols.length : at + 1, 0, def);
     return cols;
   }, [info, narrow, words, extraColumn]);
   const [menu, setMenu] = useState<MenuAt | null>(null);
