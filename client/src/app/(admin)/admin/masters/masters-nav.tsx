@@ -123,7 +123,7 @@ export function MastersNav({
       </strong>
       <div className="mt-add">
         <AddFiles projectId={projectId} />
-        <AddTemplates />
+        <AddTemplates base={base} />
       </div>
       <div className="mt-root">
         <button

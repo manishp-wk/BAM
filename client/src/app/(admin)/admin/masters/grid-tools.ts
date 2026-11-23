@@ -83,7 +83,7 @@ export function pushHistory(type: string, term: string): string[] {
 
 // --- CSV export (client side, from the loaded rows) -----------------------------------------------
 
-const csvCell = (s: string) => {
+export const csvCell = (s: string) => {
   // A leading = + - @ would run as a formula in Excel: prefix a quote.
   const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
   return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
