@@ -294,6 +294,8 @@ export default function MasterGrid({
         tooltipShowDelay={400}
         enableCellTextSelection
         ensureDomOrder
+        // #784 mui5_t18: on phones the unpinned actions column must stay in the DOM.
+        suppressColumnVirtualisation={narrow}
       />
     </div>
   );
