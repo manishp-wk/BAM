@@ -1,6 +1,7 @@
 """Keycloak follows the `users` row (A-13).
 
-A role change or deactivation commits the row with `idp_sync_pending_at` set, so the tenant lock is
+A role change, a deactivation or the suspension of the user's tenant (#795) commits the row with
+`idp_sync_pending_at` set, so the tenant lock is
 never held across Keycloak HTTP calls. Keycloak is converged after the commit: `converge_user`
 makes it match the row (enabled, roles, sessions revoked), which is idempotent, and clears the mark
 only if no newer change replaced it. A failure leaves the mark; `converge_pending` (a relay, every
@@ -11,12 +12,12 @@ import logging
 import uuid
 from datetime import datetime, timedelta
 
-from sbam_contracts.identity import UserStatus
+from sbam_contracts.identity import TenantStatus, UserStatus
 from sqlalchemy.orm import Session, sessionmaker
 
 from sbam_api.core.auth import UserAdmin
 from sbam_api.core.conventions import ApiError
-from sbam_api.identity.models import User
+from sbam_api.identity.models import Tenant, User
 from sbam_api.identity.repository import clear_idp_sync, pending_idp_sync
 
 log = logging.getLogger("sbam_api.identity")
@@ -33,6 +34,10 @@ def converge_user(sessions: sessionmaker[Session], users: UserAdmin, user_id: uu
             return True
         sub, status, roles = row.keycloak_sub, row.status, list(row.portal_roles)
         stamp, held = row.idp_sync_pending_at, row.idp_synced_roles
+        tenant = session.get(Tenant, row.tenant_id)
+        # #795: a suspended tenant's sessions end; the account stays enabled, so reactivating the
+        # tenant restores access without touching each user.
+        suspended = tenant is not None and tenant.status != TenantStatus.ACTIVE
     # No connection or lock is held while Keycloak answers.
     deactivated = status == UserStatus.DEACTIVATED
     roles_changed = held is not None and sorted(held) != sorted(roles)
@@ -40,7 +45,7 @@ def converge_user(sessions: sessionmaker[Session], users: UserAdmin, user_id: uu
         users.set_enabled(sub, not deactivated)
         if roles_changed:
             users.set_roles(sub, list(held or []), roles)
-        if deactivated or roles_changed:
+        if deactivated or roles_changed or suspended:
             users.logout(sub)
     except ApiError:
         log.warning("keycloak sync pending", extra={"target": str(user_id)})

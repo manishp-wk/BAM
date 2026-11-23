@@ -52,7 +52,7 @@ from sbam_api.core.logging import correlation_id_var
 from sbam_api.core.request_session import request_scoped
 from sbam_api.db.repository import StaleRowVersion
 from sbam_api.identity import repository
-from sbam_api.identity.idp_sync import converge_user
+from sbam_api.identity.idp_sync import RELAY_BATCH, converge_user
 from sbam_api.identity.keycloak_admin import user_exists
 from sbam_api.identity.models import Tenant, User
 from sbam_api.identity.repository import UserRepository
@@ -114,17 +114,37 @@ def set_tenant_status(
     tenant_id: uuid.UUID,
     status: TenantStatus,
     if_match: str | None,
+    users: UserAdmin | None = None,
+    invalidate: Callable[[str], None] | None = None,
 ) -> Tenant:
+    """Suspending a tenant ends its users' access (#795): with the status, each ACTIVE or INVITED
+    user is marked for Keycloak convergence (A-13). After the commit, `invalidate(keycloak_sub)`
+    drops each user's auth-state cache entries (#670), so the next request is refused even with the
+    cache on, and Keycloak logs out the first `RELAY_BATCH` of them here; the rest, and any failure,
+    stay marked for the relay. Reactivating needs nothing: no account was disabled."""
     tenant = session.get(Tenant, tenant_id)
     if tenant is None:
         raise not_found()
     check_if_match(if_match, tenant.row_version)
     before = tenant.status
     tenant.status = status.value
+    suspending = before == TenantStatus.ACTIVE and status != TenantStatus.ACTIVE
+    marked = (
+        repository.mark_tenant_for_idp_sync(session, tenant.id, datetime.now(UTC))
+        if suspending
+        else []
+    )
     try:
         session.commit()
     except StaleDataError:
         raise StaleRowVersion() from None
+    if marked and invalidate is not None:
+        for sub in repository.subs_of(session, marked):
+            invalidate(sub)
+    if marked and users is not None:
+        sessions = sessionmaker(bind=session.get_bind())
+        for user_id in marked[:RELAY_BATCH]:  # a failure stays marked: the relay retries it
+            converge_user(sessions, users, user_id)
     if before != status.value:
         audit.event(
             actor=actor,
