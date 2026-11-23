@@ -1,0 +1,83 @@
+/* Workbench pills and designed states (#972), copied from client/src/workbench/styles.css:331-360. The fallbacks are
+   the Workbench light tokens, for pages outside the admin frame (bullm-tokens.css). */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  border: 1px solid currentColor;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.pill.tone-ok {
+  color: var(--ok, #18804f);
+}
+.pill.tone-warn {
+  color: var(--warn, #9a6200);
+}
+.pill.tone-err {
+  color: var(--err, #c23a37);
+}
+.pill.tone-info {
+  color: var(--accent-txt, #006c99);
+}
+.pill.tone-muted {
+  color: var(--muted, #55667f);
+  border-color: var(--border-strong, #c5d0e1);
+}
+
+.state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 28px 16px;
+  border: 1px dashed var(--border-strong, #c5d0e1);
+  border-radius: 12px;
+}
+.state-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--surface-3, #eaf0f9);
+  color: var(--muted, #55667f);
+}
+.state-error {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--err, #c23a37) 40%, transparent);
+  background: var(--err-soft, rgb(194 58 55 / 0.1));
+}
+.state-error .state-icon {
+  color: var(--err, #c23a37);
+  background: transparent;
+  border: 1px solid currentColor;
+}
+.state-title {
+  margin: 0;
+  font-weight: 600;
+  color: var(--text, #0f1b2d);
+}
+.state-body {
+  margin: 0;
+  max-width: 420px;
+  font-size: 14px;
+  color: var(--muted, #55667f);
+}
+/* antd's Skeleton keeps its markup and shimmer, in the Workbench surface colours. */
+.bam-admin .ant-skeleton.ant-skeleton-active .ant-skeleton-content .ant-skeleton-title,
+.bam-admin .ant-skeleton.ant-skeleton-active .ant-skeleton-content .ant-skeleton-paragraph > li {
+  background: linear-gradient(
+    90deg,
+    var(--surface-3) 25%,
+    var(--surface-2) 37%,
+    var(--surface-3) 63%
+  );
+  background-size: 400% 100%;
+}

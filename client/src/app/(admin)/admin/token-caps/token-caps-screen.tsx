@@ -7,6 +7,7 @@ import { useCustomMutation, useList, useOne } from "@refinedev/core";
 import { Alert, Button, Card, Flex, Form, InputNumber, Select, Typography, message } from "antd";
 import { useEffect, useState } from "react";
 
+import { PageHead } from "@/components/shell/page-head";
 import { ApiErrorState, EmptyState, LoadingState } from "@/components/ui-kit";
 import type { BudgetCaps, Project, ProjectTokenCaps } from "@/contracts";
 import { ifMatch, type ApiError } from "@/providers/data-provider";
@@ -22,13 +23,23 @@ import {
   resourceOf,
 } from "./token-caps-api";
 
-function CapsForm({ projectId }: { projectId: string }) {
+// The Save in the page footer submits this form by id (the footer sits outside it).
+const FORM_ID = "token-caps";
+
+function CapsForm({
+  projectId,
+  onSaving,
+}: {
+  projectId: string;
+  /** The Save in the footer shows the pending state. */
+  onSaving: (saving: boolean) => void;
+}) {
   const [form] = Form.useForm<BudgetCaps>();
   const [saveError, setSaveError] = useState<ApiError | null>(null);
   const [messages, holder] = message.useMessage();
   const resource = resourceOf(projectId);
   const { result, query } = useOne<ProjectTokenCaps, ApiError>({ resource, id: ID });
-  const { mutateAsync, mutation } = useCustomMutation<ProjectTokenCaps, ApiError>();
+  const { mutateAsync } = useCustomMutation<ProjectTokenCaps, ApiError>();
   const view = result;
 
   // A reload (after a save or a stale write) puts the server's numbers in the form.
@@ -43,6 +54,7 @@ function CapsForm({ projectId }: { projectId: string }) {
 
   const save = async (values: BudgetCaps) => {
     setSaveError(null);
+    onSaving(true);
     try {
       await mutateAsync({
         url: pathOf(projectId),
@@ -56,6 +68,8 @@ function CapsForm({ projectId }: { projectId: string }) {
       messages.success("Saved");
     } catch (e) {
       setSaveError(e as ApiError);
+    } finally {
+      onSaving(false);
     }
   };
 
@@ -88,6 +102,7 @@ function CapsForm({ projectId }: { projectId: string }) {
       {saveError && saveError.statusCode !== 412 && <ApiErrorState error={saveError} />}
       <Form
         form={form}
+        name={FORM_ID}
         layout="vertical"
         requiredMark={false}
         initialValues={view.caps}
@@ -119,11 +134,6 @@ function CapsForm({ projectId }: { projectId: string }) {
               />
             </Form.Item>
           ))}
-          <Flex justify="flex-end">
-            <Button type="primary" htmlType="submit" loading={mutation.isPending}>
-              Save
-            </Button>
-          </Flex>
         </Card>
       </Form>
     </Flex>
@@ -137,33 +147,49 @@ export function TokenCapsScreen() {
     pagination: { mode: "off" },
   });
   const projects = result.data ?? [];
+  const [saving, setSaving] = useState(false);
 
   if (query.isLoading) return <LoadingState />;
   if (query.error) return <ApiErrorState error={query.error} onRetry={() => query.refetch()} />;
 
   const projectId = picked ?? projects[0]?.id;
   return (
-    <Flex vertical gap={16} style={{ maxWidth: 760 }}>
-      <Typography.Title level={3} style={{ margin: 0 }}>
-        Token caps
-      </Typography.Title>
-      <Typography.Paragraph type="secondary" style={{ margin: 0 }}>
-        {NOTE}
-      </Typography.Paragraph>
-      {projects.length === 0 || !projectId ? (
-        <EmptyState message="No projects yet. Create a project first." />
-      ) : (
-        <>
-          <Select
-            aria-label="Project"
-            value={projectId}
-            onChange={setPicked}
-            options={projects.map((p) => ({ value: p.id, label: p.name }))}
-            style={{ maxWidth: 420 }}
-          />
-          <CapsForm key={projectId} projectId={projectId} />
-        </>
-      )}
-    </Flex>
+    <PageHead
+      kicker="Admin"
+      title="Token caps"
+      hint="LLM token limits per project"
+      footer={
+        projectId
+          ? {
+              status: `Caps for ${projects.find((p) => p.id === projectId)?.name ?? "the project"}`,
+              action: (
+                <Button type="primary" htmlType="submit" form={FORM_ID} loading={saving}>
+                  Save
+                </Button>
+              ),
+            }
+          : undefined
+      }
+    >
+      <Flex vertical gap={16} style={{ maxWidth: 760 }}>
+        <Typography.Paragraph type="secondary" style={{ margin: 0 }}>
+          {NOTE}
+        </Typography.Paragraph>
+        {projects.length === 0 || !projectId ? (
+          <EmptyState message="No projects yet. Create a project first." />
+        ) : (
+          <>
+            <Select
+              aria-label="Project"
+              value={projectId}
+              onChange={setPicked}
+              options={projects.map((p) => ({ value: p.id, label: p.name }))}
+              style={{ maxWidth: 420 }}
+            />
+            <CapsForm key={projectId} projectId={projectId} onSaving={setSaving} />
+          </>
+        )}
+      </Flex>
+    </PageHead>
   );
 }

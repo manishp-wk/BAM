@@ -1,0 +1,66 @@
+/* The FDE Workbench design tokens, copied verbatim from client/src/workbench/styles.css:3-54 (the dark default and
+   the light block; the tracker colours are left out). One change: light --focus rings in --accent-ink, because the
+   pale light --accent is invisible on white. Scoped to the admin portal (#972). The shell also puts
+   .bam-admin + data-theme on <html> so antd drawers, modals and popups, which render outside it, read them too. */
+.bam-admin[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0b1526;
+  --surface: #101e32;
+  --surface-2: #142540;
+  --surface-3: #1a2e4d;
+  --border: #22395c;
+  --border-strong: #2e4a73;
+  --text: #e6edf7;
+  --muted: #93a6c2;
+  --faint: #6a7f9e;
+  --accent: #5b83f2;
+  --accent-ink: #ffffff;
+  --accent-txt: var(--accent);
+  --accent-soft: rgba(91, 131, 242, 0.16);
+  --hover: rgba(91, 131, 242, 0.07);
+  --ok: #4cc38a;
+  --ok-soft: rgba(76, 195, 138, 0.14);
+  --warn: #f0b54b;
+  --warn-soft: rgba(240, 181, 75, 0.14);
+  --err: #f2716e;
+  --err-soft: rgba(242, 113, 110, 0.14);
+  --info: #7fa0f7;
+  --info-soft: rgba(91, 131, 242, 0.14);
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+}
+.bam-admin[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f3f6fb;
+  --surface: #ffffff;
+  --surface-2: #f5f8fd;
+  --surface-3: #eaf0f9;
+  --border: #dce3ee;
+  --border-strong: #c5d0e1;
+  --text: #0f1b2d;
+  --muted: #55667f;
+  --faint: #7b8ba3;
+  --accent: #f2f9fd;
+  --accent-ink: #006c99;
+  --accent-txt: #006c99;
+  --accent-soft: rgba(242, 249, 253, 0.12);
+  --hover: rgba(242, 249, 253, 0.05);
+  --ok: #18804f;
+  --ok-soft: rgba(24, 128, 79, 0.1);
+  --warn: #9a6200;
+  --warn-soft: rgba(196, 128, 0, 0.12);
+  --err: #c23a37;
+  --err-soft: rgba(194, 58, 55, 0.1);
+  --info: #f2f9fd;
+  --info-soft: rgba(242, 249, 253, 0.1);
+  --shadow: 0 10px 30px rgba(15, 27, 45, 0.12);
+  --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent-ink);
+}
+/* The ui-kit tables and badges (components/ui-kit/grid.tsx) in these tokens. */
+.bam-admin {
+  --sbam-muted: var(--muted);
+  --sbam-grid-head: var(--surface-2);
+  --sbam-grid-line: var(--border);
+  --sbam-grid-hover: var(--surface-2);
+  --sbam-badge-bg: var(--surface-3);
+}

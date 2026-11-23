@@ -2,7 +2,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 const path = vi.hoisted(() => ({ current: "/admin/projects" }));
-vi.mock("next/navigation", () => ({ usePathname: () => path.current }));
+vi.mock("next/navigation", () => ({ usePathname: () => path.current, useRouter: () => ({}) }));
 vi.mock("@/app/(auth)/actions", () => ({ signOut: vi.fn(), switchPortal: vi.fn() }));
 vi.mock("@/components/ui-kit", () => ({
   NotificationCenter: () => <button type="button">Notifications</button>,
@@ -66,7 +66,7 @@ describe("Admin | Admin Masters mode (#869)", () => {
     const masters = render(shell());
     expect(labels(masters.container)).toEqual(MASTERS_NAV.map((i) => i.label));
     expect(labels(masters.container)).toEqual(["Projects", "Tenant masters"]);
-    expect(masters.container.querySelector(".ant-menu-item-selected")?.textContent).toBe(
+    expect(within(side(masters.container)).getByRole("link", { current: "page" }).textContent).toBe(
       "Tenant masters",
     );
   });

@@ -1,7 +1,11 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/admin/users/42" }));
+const push = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/admin/users/42",
+  useRouter: () => ({ push }),
+}));
 vi.mock("@/app/(auth)/actions", () => ({ signOut: vi.fn(), switchPortal: vi.fn() }));
 vi.mock("@/components/ui-kit", () => ({
   NotificationCenter: () => <button type="button">Notifications</button>,
@@ -9,7 +13,7 @@ vi.mock("@/components/ui-kit", () => ({
 
 import { ADMIN_THEME_KEY, setAdminTheme } from "./admin-theme";
 import { ADMIN_NAV } from "./nav";
-import { PortalShell } from "./portal-shell";
+import { adminTheme, PortalShell } from "./portal-shell";
 
 const shell = (props: Partial<Parameters<typeof PortalShell>[0]> = {}) =>
   render(
@@ -18,41 +22,70 @@ const shell = (props: Partial<Parameters<typeof PortalShell>[0]> = {}) =>
     </PortalShell>,
   );
 
-const realMatchMedia = window.matchMedia;
-
 beforeEach(() => {
   window.localStorage.clear();
   act(() => setAdminTheme("light"));
 });
 
 afterEach(() => {
-  window.matchMedia = realMatchMedia;
   vi.restoreAllMocks();
 });
 
-describe("the admin shell in the approved BuLLM look (#785)", () => {
-  test("test_mui_6_t01_logo_section_label_nav_and_the_active_item_as_title", () => {
+describe("the admin shell in the Workbench frame (#972)", () => {
+  test("mui_9_t01 top bar, NAVIGATE with 6 items and the workspace; the active item is aria-current", () => {
     const { container } = shell();
-    expect(screen.getByRole("img", { name: "BuLLM" })).toBeTruthy();
-    expect(screen.getByText("Admin workspace")).toBeTruthy();
+    const top = container.querySelector(".af-top") as HTMLElement;
+    expect(within(top).getByRole("img", { name: "BuLLM" })).toBeTruthy();
+    const crumbs = within(top).getByRole("navigation", { name: "Breadcrumb" });
+    expect(crumbs.textContent).toBe("AdminUsers & Roles");
+    expect(within(top).getByRole("navigation", { name: "Admin mode" })).toBeTruthy();
+    expect(within(top).getByRole("button", { name: "Switch to dark mode" })).toBeTruthy();
+    expect(within(top).getByRole("button", { name: "Notifications" })).toBeTruthy();
+    expect(within(top).getByRole("button", { name: "Account menu" })).toBeTruthy();
+
     const nav = container.querySelector("#portal-nav") as HTMLElement;
-    for (const item of ADMIN_NAV) {
-      expect(within(nav).getByRole("link", { name: item.label })).toBeTruthy();
-    }
-    // the nested page keeps its parent selected, and the header names it
-    expect(container.querySelector(".ant-menu-item-selected")?.textContent).toBe("Users & Roles");
-    expect(container.querySelector(".portal-title")?.textContent).toBe("Users & Roles");
-    expect(screen.getByText("page body")).toBeTruthy();
+    expect(within(nav).getByText("Admin workspace")).toBeTruthy();
+    const links = within(nav).getAllByRole("link");
+    expect(links.map((l) => l.textContent)).toEqual(ADMIN_NAV.map((i) => i.label));
+    // the nested page keeps its parent active
+    expect(within(nav).getByRole("link", { current: "page" }).textContent).toBe("Users & Roles");
+    expect(container.querySelector("main.af-work")?.textContent).toBe("page body");
   });
 
-  test("test_mui_6_t02_theme_toggle_switches_persists_and_survives_storage_that_throws", () => {
+  test("mui_9_t02 the antd bridge gives the Workbench primary per theme", () => {
+    expect(adminTheme(false).token?.colorPrimary).toBe("#006c99");
+    expect(adminTheme(true).token?.colorPrimary).toBe("#5B83F2");
+    expect(adminTheme(false, "Inter").token?.fontFamily).toBe("Inter");
+  });
+
+  test("mui_9_t04 the NAVIGATE search filters the items and Enter opens the first match", () => {
     const { container } = shell();
-    const root = () => container.querySelector(".portal-shell") as HTMLElement;
+    const nav = container.querySelector("#portal-nav") as HTMLElement;
+    const search = within(nav).getByRole("searchbox", { name: "Search pages" });
+    fireEvent.change(search, { target: { value: "to" } });
+    expect(
+      within(nav)
+        .getAllByRole("link")
+        .map((l) => l.textContent),
+    ).toEqual(["Token caps"]);
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(push).toHaveBeenCalledWith("/admin/token-caps");
+    fireEvent.change(search, { target: { value: "zzz" } });
+    expect(within(nav).queryAllByRole("link")).toHaveLength(0);
+    expect(within(nav).getByText(/No page matches/)).toBeTruthy();
+  });
+
+  test("mui_9_t02 theme toggle switches data-theme on .bam-admin, persists, survives storage that throws", () => {
+    const { container } = shell();
+    const root = () => container.querySelector(".bam-admin") as HTMLElement;
     expect(root().dataset.theme).toBe("light");
     fireEvent.click(screen.getByRole("button", { name: "Switch to dark mode" }));
     expect(root().dataset.theme).toBe("dark");
     expect(window.localStorage.getItem(ADMIN_THEME_KEY)).toBe("dark");
     expect(screen.getByRole("button", { name: "Switch to light mode" })).toBeTruthy();
+    // portals (drawers, modals) read the tokens from <html>
+    expect(document.documentElement.classList.contains("bam-admin")).toBe(true);
+    expect(document.documentElement.dataset.theme).toBe("dark");
 
     // storage refusing reads and writes (private mode): the toggle still works, nothing throws
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
@@ -104,17 +137,17 @@ describe("the admin shell in the approved BuLLM look (#785)", () => {
     expect(items.map((i) => i.textContent)).toEqual(["Sign out"]);
   });
 
-  test("test_mui_6_t04_below_lg_a_labelled_hamburger_opens_the_nav", () => {
-    window.matchMedia = ((query: string) => ({
-      ...realMatchMedia(query),
-      matches: query.includes("max-width"), // every "below <breakpoint>" query matches: a phone
-    })) as typeof window.matchMedia;
-    shell();
+  test("mui_9_t06 a labelled hamburger opens the NAVIGATE drawer (CSS shows it at 860px and below)", () => {
+    const { container } = shell();
     const burger = screen.getByRole("button", { name: "Open navigation" });
     expect(burger.getAttribute("aria-controls")).toBe("portal-nav");
     expect(burger.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(burger);
     expect(screen.getByRole("button", { name: "Close navigation" })).toBeTruthy();
+    const body = container.querySelector(".af-body") as HTMLElement;
+    expect(body.dataset.drawer).toBe("true");
+    fireEvent.click(container.querySelector(".drawer-scrim")!); // the scrim closes it
+    expect(body.dataset.drawer).toBeUndefined();
   });
 });
 
