@@ -21,6 +21,7 @@ import {
 import dayjs from "dayjs";
 import { useMemo, useState } from "react";
 
+import { PageHead } from "@/components/shell/page-head";
 import {
   ApiErrorState,
   EmptyState,
@@ -51,7 +52,14 @@ const head = (label: string) => (
   </span>
 );
 
-export function RegistryView({ endpoint }: { endpoint: "admin/registry" | "registry" }) {
+export function RegistryView({
+  endpoint,
+  admin = false,
+}: {
+  endpoint: "admin/registry" | "registry";
+  /** Render in the admin frame's PageHead (#972). */
+  admin?: boolean;
+}) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const { result, query } = useCustom<RuntimeRegistry, ApiError>({ url: endpoint, method: "get" });
@@ -230,6 +238,19 @@ export function RegistryView({ endpoint }: { endpoint: "admin/registry" | "regis
           </Typography.Text>
         </Flex>
       </>
+    );
+
+  // The admin portal's Workbench frame (#972); the FDE page keeps its own header.
+  if (admin)
+    return (
+      <PageHead
+        kicker="Admin"
+        title="Runtime registry"
+        hint="The skill-runtime image generated skills run in, and the libraries it contains"
+        actions={refresh}
+      >
+        {body}
+      </PageHead>
     );
 
   return (

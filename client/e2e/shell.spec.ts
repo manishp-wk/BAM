@@ -11,7 +11,7 @@ test("e1_13_t01 admin shell shows projects, users, registry, tenants and the Adm
   await signInAs(page, "sbam-admin", baseURL!);
   await page.goto("/");
   await expect(page).toHaveURL(/\/admin\/projects$/);
-  const nav = page.locator(".ant-layout-sider");
+  const nav = page.getByRole("complementary", { name: "Navigate" }); // the Workbench frame (#972)
   for (const item of ["Projects", "Users & Roles", "Registry", "Tenants"]) {
     await expect(nav.getByRole("link", { name: item })).toBeVisible();
   }
@@ -36,11 +36,9 @@ test("e1_13_t02 FDE shell lists projects and has no Workflow create action", asy
   await page.goto("/");
   await expect(page).toHaveURL(/\/projects$/);
   await expect(page.getByText("No projects assigned — ask your Admin.")).toBeVisible();
-  await page.route(/\/api\/proxy\/api\/v1\/projects\/[^/]+\/workflows(\?.*)?$/, (route) =>
-    route.fulfill({ contentType: "application/json", body: JSON.stringify({ items: [] }) }),
-  );
+  // The workflow pages moved into the workbench (#716): the old list URL (a bookmark, a notification) redirects there.
   await page.goto("/projects/0190f3a2-7b1c-7d4e-8f00-123456789abc/workflows");
-  await expect(page.getByText(/SBAM creates the Workflow/)).toBeVisible();
+  await expect(page).toHaveURL(/\/projects\/0190f3a2-7b1c-7d4e-8f00-123456789abc\/workbench$/);
   await expect(page.getByRole("button", { name: /create|new workflow/i })).toHaveCount(0);
   await expect(page.getByRole("link", { name: /create|new workflow/i })).toHaveCount(0);
 });
@@ -88,7 +86,7 @@ test("guard_t03 invalid project or workflow id is a 404 status", async ({ page, 
   await signInAs(page, "sbam-fde", baseURL!);
   for (const path of [
     "/projects/not-a-uuid",
-    "/projects/0190f3a2-7b1c-7d4e-8f00-123456789abc/workflows/nope/code",
+    "/projects/0190f3a2-7b1c-7d4e-8f00-123456789abc/workflows/nope/isatvon",
   ]) {
     const r = await page.goto(path);
     expect(r?.status()).toBe(404);

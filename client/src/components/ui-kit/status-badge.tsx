@@ -1,4 +1,13 @@
-import { Tag } from "antd";
+import {
+  IconAlertCircle,
+  IconAlertTriangle,
+  IconCircle,
+  IconCircleCheck,
+  IconLoader2,
+} from "@tabler/icons-react";
+import type { ReactNode } from "react";
+
+import "./ui-kit.css";
 
 // ponytail: hand-listed from TD §14 until #23/#33 generate the state enums into src/contracts;
 // then type `status` with the generated union and import the list instead.
@@ -73,12 +82,56 @@ const label = (status: string) =>
     .replace(/^\w/, (c) => c.toUpperCase())
     .replace(/\b(sow|fde|isatvon)\b/gi, (w) => w.toUpperCase());
 
+export type Tone = "ok" | "warn" | "err" | "info" | "muted";
+
+// The antd tag colours above as Workbench pill tones (#972).
+const TONE: Record<string, Tone> = {
+  default: "muted",
+  processing: "info",
+  purple: "info",
+  warning: "warn",
+  success: "ok",
+  error: "err",
+};
+const ICON = {
+  ok: IconCircleCheck,
+  warn: IconAlertTriangle,
+  err: IconAlertCircle,
+  info: IconLoader2,
+  muted: IconCircle,
+};
+
+/** The Workbench StatusPill (#972): icon + text, a currentColor border and a 10% fill. */
+export function StatusPill({
+  tone,
+  status,
+  children,
+}: {
+  tone: Tone;
+  /** Kept on the element as data-status, for tests. */
+  status?: string;
+  children: ReactNode;
+}) {
+  const Icon = ICON[tone];
+  return (
+    <span className={`pill tone-${tone}`} data-status={status}>
+      <Icon size={12} aria-hidden />
+      {children}
+    </span>
+  );
+}
+
 export function StatusBadge({ status }: { status: string }) {
   const color = COLOR[status];
-  if (!color) return <Tag data-status="UNKNOWN">UNKNOWN</Tag>;
+  if (!color)
+    return (
+      <StatusPill tone="muted" status="UNKNOWN">
+        UNKNOWN
+      </StatusPill>
+    );
   return (
-    <Tag color={color} data-status={status}>
+    <StatusPill tone={TONE[color] ?? "muted"} status={status}>
       {label(status)}
-    </Tag>
+    </StatusPill>
   );
 }

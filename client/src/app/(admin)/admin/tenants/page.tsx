@@ -1,7 +1,12 @@
-import { PagePlaceholder } from "@/components/shell/page-placeholder";
+import { PageHead } from "@/components/shell/page-head";
+import { EmptyState } from "@/components/ui-kit";
 
 export const metadata = { title: "Tenants" };
 
 export default function TenantsPage() {
-  return <PagePlaceholder title="Tenants" empty="No tenants yet." />;
+  return (
+    <PageHead kicker="Admin" title="Tenants" hint="The tenants on this platform">
+      <EmptyState message="No tenants yet." />
+    </PageHead>
+  );
 }

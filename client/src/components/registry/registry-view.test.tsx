@@ -52,7 +52,7 @@ const problem = (status: number, code: string, detail = code): Reply => ({
   body: { type: "about:blank", title: code, status, detail, code },
 });
 
-function renderView(endpoint: "admin/registry" | "registry" = "admin/registry") {
+function renderView(endpoint: "admin/registry" | "registry" = "admin/registry", admin = false) {
   return render(
     <App>
       <Refine
@@ -62,7 +62,7 @@ function renderView(endpoint: "admin/registry" | "registry" = "admin/registry") 
           reactQuery: { clientConfig: { defaultOptions: { queries: { retry: false } } } },
         }}
       >
-        <RegistryView endpoint={endpoint} />
+        <RegistryView endpoint={endpoint} admin={admin} />
       </Refine>
     </App>,
   );
@@ -121,6 +121,17 @@ describe("Runtime registry view (E3.12)", () => {
     expect(calls.every((c) => c.method === "GET")).toBe(true);
     expect(calls[0]!.url).toMatch(/\/api\/proxy\/api\/v1\/registry$/);
     expect(screen.queryByRole("button", { name: /edit|delete|add|save/i })).toBeNull();
+    // #972: the FDE page keeps its own header; only the admin page renders the PageHead
+    expect(document.querySelector(".page-head")).toBeNull();
+  });
+
+  test("mui_9_t05 the admin registry renders in the PageHead with Refresh in the header", async () => {
+    fakeApi({ status: 200, body: registry() });
+    const { container } = renderView("admin/registry", true);
+    await screen.findByTestId("image-digest");
+    const head = container.querySelector(".ph-head") as HTMLElement;
+    expect(within(head).getByRole("heading").textContent).toBe("AdminRuntime registry");
+    expect(within(head).getByRole("button", { name: /refresh/i })).toBeDefined();
   });
 
   test("refresh shows a new digest", async () => {
