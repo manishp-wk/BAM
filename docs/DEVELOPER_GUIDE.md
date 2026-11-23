@@ -152,6 +152,7 @@ A PR is mergeable only when all of the following hold (from PLAN §26.4):
 
 - Base `/api/v1`. **P** = `/projects/{project_id}` (documents, knowledge, SOW, pipeline). **W** = `/projects/{project_id}/workflows/{workflow_id}` (Workflow-level resources).
 - Errors use problem+json; mutable resources use ETag/If-Match; long operations return 202 with a run object; commands that start work take an `Idempotency-Key` (TD §8.1).
+- **`/api/v1/internal/*` is served only on the internal listener** (#219). `python -m sbam_api.serve` (the image's command) listens on the published port 8000 and on `SBAM_INTERNAL_PORT` (default 8001), which Compose never publishes. `InternalOnlyMiddleware` answers 404 to any `/internal/*` request that arrived on another port, so a new internal route is covered with no setting of its own. Service-to-service callers (tusd's hooks) use `http://sbam-api:8001/...` over `sbam_internal`. The route still checks its own credential (the hook secret) as well. An API started on the host with plain `uvicorn` has no internal listener, so its `/internal/*` routes answer 404.
 
 ### Tests
 

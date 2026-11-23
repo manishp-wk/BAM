@@ -1489,20 +1489,21 @@ routes:
 
   # ---- internal and signed ----------------------------------------------------------------
   # Only tusd, holding the hook secret, may call the hook; no user token ever works (E2.7-T08).
-  # The suite sends no secret, so every role is 401. The accepted-secret path is in test_idor.py.
+  # The suite calls the published port, where /internal/* is 404 whatever the token (#219). The
+  # secret check (401) and the accepted-secret path, on the internal listener, are in test_idor.py.
   tusd_hook_api_v1_internal_tusd_hooks_post:
     request:
       method: POST
       path: /api/v1/internal/tusd/hooks
       json: {Type: pre-create, Event: {Upload: {}}}
     expect:
-      anon: "401 UNAUTHENTICATED"
-      super_admin: "401 UNAUTHENTICATED"
-      admin_a: "401 UNAUTHENTICATED"
-      admin_b: "401 UNAUTHENTICATED"
-      fde_a_assigned: "401 UNAUTHENTICATED"
-      fde_a_unassigned: "401 UNAUTHENTICATED"
-      fde_b: "401 UNAUTHENTICATED"
+      anon: "404 NOT_FOUND"
+      super_admin: "404 NOT_FOUND"
+      admin_a: "404 NOT_FOUND"
+      admin_b: "404 NOT_FOUND"
+      fde_a_assigned: "404 NOT_FOUND"
+      fde_a_unassigned: "404 NOT_FOUND"
+      fde_b: "404 NOT_FOUND"
 
   # The signed URL is the credential (it binds tenant and key), not the bearer token, so the
   # answer must not depend on who is logged in. test_idor.py covers tampered signatures.

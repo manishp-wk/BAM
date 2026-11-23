@@ -64,6 +64,8 @@ class Settings(BaseSettings):
     # deployed environment must set its own.
     upload_token_key: SecretStr | None = None
     tusd_public_url: str = "http://localhost:1080/files/"
+    # The unpublished listener that alone serves /api/v1/internal/* (#219, sbam_api.serve).
+    sbam_internal_port: int = Field(default=8001, ge=1, le=65535)
     # List cursors are HMAC-signed (core.conventions.encode_cursor).
     # ponytail: a random key per process when unset, so cursors die on restart (the client starts
     # again at page 1). Replicas must share one key or a cursor signed by one fails on another, so

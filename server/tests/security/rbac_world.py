@@ -445,8 +445,8 @@ class World:
         headers: dict[str, str] | None = None,
         **kwargs: Any,
     ) -> Response:
-        """`path` is relative to /api/v1, unless it starts with /api/ or /health."""
-        url = path if path.startswith(("/api/", "/health")) else f"{API_BASE}{path}"
+        """`path` is relative to /api/v1, unless it starts with /api/, /health or is a full URL."""
+        url = path if path.startswith(("/api/", "/health", "http")) else f"{API_BASE}{path}"
         bearer = token if token is not None else self.token(role)
         sent = {"authorization": f"Bearer {bearer}"} if bearer else {}
         return self.client.request(method, url, headers={**sent, **(headers or {})}, **kwargs)
