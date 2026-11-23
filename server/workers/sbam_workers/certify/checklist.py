@@ -85,6 +85,8 @@ class Reason(StrEnum):
     SUITE_CHANGED = "SUITE_CHANGED"
     RUNTIME_CHANGED = "RUNTIME_CHANGED"
     ROUTER_NOT_TEMPORAL = "ROUTER_NOT_TEMPORAL"
+    # the built ISATVON differs from the approved one and no NEUTRAL patch explains it (#129)
+    ISATVON_CHANGED = "ISATVON_CHANGED"
 
 
 @dataclass(frozen=True)
@@ -135,6 +137,13 @@ class Evidence:
     # The router of the manifest's srim_runtime_definition when SBAM built it (ADR 0031); None for a
     # manifest without an sbam_build_record, which is a legacy one and is not judged by this rule.
     router: str | None = None
+    # #129: the ISATVON the FDE approved (`sub_skills.isatvon`) and the one this code was built from
+    # (the corrections' newest patch). None means "not judged" (a caller that has no ISATVON).
+    approved_isatvon_sha256: str | None = None
+    final_isatvon_sha256: str | None = None
+    # A `NEUTRAL` correction (libraries only) is on record for the final hash. A `BEHAVIOUR` patch
+    # is held for the FDE and, once accepted, becomes the approved ISATVON itself.
+    isatvon_patch_neutral: bool = False
 
 
 @dataclass(frozen=True)
@@ -219,9 +228,22 @@ def _router_reasons(evidence: Evidence) -> list[str]:
     return [Reason.ROUTER_NOT_TEMPORAL.value]
 
 
+def _isatvon_reasons(evidence: Evidence) -> list[str]:
+    """The code may differ from the approved ISATVON only through a NEUTRAL patch (#129)."""
+    approved, final = evidence.approved_isatvon_sha256, evidence.final_isatvon_sha256
+    if approved is None or final is None or approved == final or evidence.isatvon_patch_neutral:
+        return []
+    return [Reason.ISATVON_CHANGED.value]
+
+
 def evaluate(evidence: Evidence) -> Verdict:
     """Certify only when every item is present, green and about the same bundle."""
     if not _same_bundle(evidence):
         return Verdict(False, (Reason.EVIDENCE_HASH_MISMATCH.value,))
-    reasons = _gate_reasons(evidence) + _test_reasons(evidence) + _router_reasons(evidence)
+    reasons = (
+        _gate_reasons(evidence)
+        + _test_reasons(evidence)
+        + _router_reasons(evidence)
+        + _isatvon_reasons(evidence)
+    )
     return Verdict(not reasons, tuple(reasons))

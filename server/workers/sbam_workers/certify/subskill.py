@@ -27,11 +27,13 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import ValidationError
+from sbam_api.audit.repository import entity_history
 from sbam_api.builds.models import CodeAttempt
 from sbam_api.builds.repository import CodeAttemptRepository
 from sbam_api.certifications.models import CertificationLevel
 from sbam_api.certifications.repository import CertificationRepository
 from sbam_api.db.repository import TenantContext
+from sbam_api.isatvon.repository import SubSkillRepository
 from sbam_api.manifests.repository import GateResultRepository, SubSkillManifestRepository
 from sbam_api.sandbox.repository import SandboxRunRepository
 from sbam_api.sow.repository import SowVersionRepository
@@ -39,6 +41,7 @@ from sbam_api.testgen.repository import CaseRepository, DatasetRepository
 from sbam_api.testruns.repository import TestRunRepository
 from sbam_contracts.build import BuildStageInput
 from sbam_contracts.build_dashboard import GateName, GateStatus, Severity
+from sbam_contracts.canonical import sha256_of
 from sbam_contracts.manifest import SkillManifest
 from sbam_contracts.pipeline import IdResult
 from sbam_contracts.promptfoo import TestRunState, suite_sha256
@@ -50,6 +53,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from sbam_workers import mirror
+from sbam_workers.build.codegen.correction import PATCH_ROOT
 from sbam_workers.certify.checklist import (
     Evidence,
     GateEvidence,
@@ -69,6 +73,27 @@ CREATED_BY = "worker-certify"
 def blocked(reasons: tuple[str, ...]) -> ApplicationError:
     return ApplicationError(
         f"certification blocked: {', '.join(reasons)}", type=BLOCKED, non_retryable=True
+    )
+
+
+CORRECTED = "isatvon_corrected"  # the correct stage's audit row (`build.correct.AUDIT_ACTION`)
+NEUTRAL = "NEUTRAL"
+
+
+def _isatvon_sha256(document: Mapping[str, Any]) -> str:
+    """The hash `isatvon_corrected` records: the structured Sub-Skill's `isatvon_definition`."""
+    return sha256_of(document.get(PATCH_ROOT, document))
+
+
+def _neutral_patch_for(
+    session: Session, ctx: TenantContext, sub_skill_id: uuid.UUID, final_sha256: str
+) -> bool:
+    """Whether a NEUTRAL correction produced the final ISATVON (`after.isatvon_sha256`)."""
+    return any(
+        row.action == CORRECTED
+        and (row.after or {}).get("isatvon_sha256") == final_sha256
+        and (row.after or {}).get("patch_class") == NEUTRAL
+        for row in entity_history(session, ctx.tenant_id, "sub_skill", str(sub_skill_id))
     )
 
 
@@ -150,6 +175,7 @@ class CertifySubSkill:
         ctx: TenantContext,
         inp: BuildStageInput,
         current_suite: str,
+        isatvon: Mapping[str, Any],
     ) -> tuple[Evidence, Any, dict[str, Any], str | None] | ApplicationError:
         attempts = CodeAttemptRepository(session, ctx)
         attempt = attempts.find(inp.sub_skill_id, inp.build_no, inp.cycle, inp.attempt)
@@ -204,7 +230,13 @@ class CertifySubSkill:
                 passed_kinds=_passed_kinds(run.results, kinds),
             )
         )
+        sub = SubSkillRepository(session, ctx).get(inp.sub_skill_id)
+        approved_hash = None if sub is None else _isatvon_sha256(sub.isatvon)
+        final_hash = _isatvon_sha256(isatvon)
         evidence = Evidence(
+            approved_isatvon_sha256=approved_hash,
+            final_isatvon_sha256=final_hash,
+            isatvon_patch_neutral=_neutral_patch_for(session, ctx, inp.sub_skill_id, final_hash),
             code_attempt_id=str(attempt.id),
             bundle_sha256=attempt.bundle_sha256,
             gates=gates,
@@ -270,7 +302,7 @@ class CertifySubSkill:
                 # existing certificate: the unique key (tenant, level, subject, content_sha256)
                 # allows one per bundle, so that certificate's evidence still names the first
                 # attempt that passed. Keying it per attempt needs a D3 decision and a migration.
-            loaded = self._load(session, ctx, inp, current_suite)
+            loaded = self._load(session, ctx, inp, current_suite, isatvon)
             if isinstance(loaded, ApplicationError):
                 raise loaded
             evidence, manifest_row, manifest, sow_problem = loaded
@@ -306,6 +338,9 @@ class CertifySubSkill:
                         "dataset_sha256": evidence.current_dataset_sha256,
                         "suite_sha256": evidence.test.suite_sha256,
                         "manifest_sha256": manifest_row.sha256,
+                        # #129: the ISATVON the FDE approved and the one the code was built from
+                        "approved_isatvon_sha256": evidence.approved_isatvon_sha256,
+                        "final_isatvon_sha256": evidence.final_isatvon_sha256,
                     },
                     "certified_at": certified_at,
                     "created_by": CREATED_BY,

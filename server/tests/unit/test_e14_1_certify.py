@@ -463,3 +463,87 @@ def test_e14_1_the_certificate_is_tenant_scoped(b: Build) -> None:
             CertificationRepository(s, other).find("SUB_SKILL", b.sub, "sha256:" + BUNDLE) is None
         )
         assert SubSkillManifestRepository(s, CTX).get(b.manifest_id) is not None
+
+
+# --- #129: the certificate records the approved and the final ISATVON hash -----------------------
+
+
+def _patched() -> dict[str, Any]:
+    raw = copy.deepcopy(structured())
+    raw["isatvon_definition"]["v_variables"]["max_iterations"] = 7  # what a correction changed
+    return raw
+
+
+def _certify_with(b: Build, isatvon: dict[str, Any]) -> uuid.UUID:
+    async def of(_: BuildStageInput) -> dict[str, Any]:
+        return isatvon
+
+    stage = CertifySubSkill(b.sessions, of, clock=lambda: NOW)
+    return asyncio.run(stage.run(b.stage())).id
+
+
+def _corrected(b: Build, patched: dict[str, Any], patch_class: str) -> None:
+    from sbam_api.audit.repository import record
+    from sbam_contracts.canonical import sha256_of
+
+    with b.sessions() as s:
+        record(
+            s,
+            tenant_id=TENANT,
+            actor_id="sbam-corrector",
+            action="isatvon_corrected",
+            entity_type="sub_skill",
+            entity_id=str(b.sub),
+            correlation_id="c",
+            before={"isatvon_sha256": sha256_of(structured()["isatvon_definition"])},
+            after={
+                "isatvon_sha256": sha256_of(patched["isatvon_definition"]),
+                "patch_class": patch_class,
+            },
+        )
+        s.commit()
+
+
+def test_e14_1_t10_the_certificate_records_both_isatvon_hashes(b: Build) -> None:
+    from sbam_contracts.canonical import sha256_of
+
+    b.certify()
+    (cert,) = b.certificates()
+    approved = sha256_of(structured()["isatvon_definition"])
+    assert cert.evidence["approved_isatvon_sha256"] == approved
+    assert cert.evidence["final_isatvon_sha256"] == approved  # no correction patched it
+    # the manifest's own evidence block is a strict contract and stays as it was
+    assert "final_isatvon_sha256" not in b.manifest_row().manifest["sbam_build_record"]["evidence"]
+
+
+def test_e14_1_t11_a_neutral_patch_certifies_and_the_two_hashes_differ(b: Build) -> None:
+    from sbam_contracts.canonical import sha256_of
+
+    patched = _patched()
+    _corrected(b, patched, "NEUTRAL")
+    suite, _ = load_suite(b.sessions, b.stage(), patched)  # tests are generated from the patch
+    with b.sessions() as s:
+        s.query(TestRunRow).one().suite_sha256 = suite_sha256(suite)
+        s.commit()
+    _certify_with(b, patched)
+    (cert,) = b.certificates()
+    assert cert.evidence["approved_isatvon_sha256"] == sha256_of(structured()["isatvon_definition"])
+    assert cert.evidence["final_isatvon_sha256"] == sha256_of(patched["isatvon_definition"])
+    assert cert.evidence["approved_isatvon_sha256"] != cert.evidence["final_isatvon_sha256"]
+
+
+def test_e14_1_t12_a_changed_isatvon_without_a_neutral_patch_does_not_certify(b: Build) -> None:
+    patched = _patched()
+    with pytest.raises(ApplicationError) as err:
+        _certify_with(b, patched)  # no `isatvon_corrected` row at all
+    assert "ISATVON_CHANGED" in str(err.value) and err.value.type == BLOCKED
+    assert b.certificates() == []
+
+
+def test_e14_1_t13_a_behaviour_patch_never_certifies_on_its_own(b: Build) -> None:
+    patched = _patched()
+    _corrected(b, patched, "BEHAVIOUR")  # held for the FDE: not a NEUTRAL one
+    with pytest.raises(ApplicationError) as err:
+        _certify_with(b, patched)
+    assert "ISATVON_CHANGED" in str(err.value)
+    assert b.certificates() == []
