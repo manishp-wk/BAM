@@ -161,6 +161,7 @@ def create_app(
         # multipart framing.
         per_path={
             f"{API_BASE}/admin/masters/import": 16 * 1024 * 1024,
+            f"{API_BASE}/admin/masters/parse": 16 * 1024 * 1024,  # the parse preview (#784)
             f"{API_BASE}/admin/master-documents": 16 * 1024 * 1024,
         },
     )
