@@ -14,6 +14,7 @@ import type { MasterType, MasterTypes } from "@/contracts";
 import type { ApiError } from "@/providers/data-provider";
 
 import { DocumentsPanel } from "./documents-panel";
+import { ImportButton } from "./import-rows";
 import { ImportWizard } from "./import-wizard";
 import { MasterGridPanel } from "./master-grid-panel";
 import { MastersNav } from "./masters-nav";
@@ -86,7 +87,17 @@ export function MastersScreen({
     body = rules ? <RulesEngine info={rules} projectId={projectId} /> : missing;
   else if (master === "skills")
     body = skills ? (
-      <MasterGridPanel info={skills} projectId={projectId} singleClick duplicate />
+      <MasterGridPanel
+        info={skills}
+        projectId={projectId}
+        singleClick
+        duplicate
+        extra={
+          <div className="im-entry">
+            <ImportButton master="SKILLS" projectId={projectId} />
+          </div>
+        }
+      />
     ) : (
       missing
     );

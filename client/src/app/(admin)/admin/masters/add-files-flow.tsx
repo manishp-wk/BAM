@@ -58,7 +58,7 @@ type Table = {
   ticked: boolean;
   blocked: string | null;
 };
-type Outcome = {
+export type Outcome = {
   rows: number;
   validated?: MasterBulkReport;
   imported?: MasterBulkReport;
@@ -458,26 +458,13 @@ function MappingStep({
             </header>
             {t.blocked && <Alert type="warning" showIcon message={t.blocked} />}
             {!t.blocked && info && (
-              <div className="af-columns">
-                {t.sheet.headers.map((h) => (
-                  <label key={h}>
-                    <span className="af-path">{h}</span>
-                    <Select
-                      size="small"
-                      aria-label={`Column for ${h}`}
-                      value={t.mapping[h] ?? ""}
-                      disabled={locked}
-                      options={[
-                        { value: "", label: "Ignore" },
-                        ...info.columns.map((c) => ({ value: c.field, label: c.header })),
-                      ]}
-                      onChange={(field: string) =>
-                        onChange(t.id, { mapping: { ...t.mapping, [h]: field } })
-                      }
-                    />
-                  </label>
-                ))}
-              </div>
+              <ColumnMapping
+                headers={t.sheet.headers}
+                info={info}
+                mapping={t.mapping}
+                disabled={locked}
+                onChange={(mapping) => onChange(t.id, { mapping })}
+              />
             )}
             {outcome && <OutcomeLine outcome={outcome} />}
           </section>
@@ -487,8 +474,44 @@ function MappingStep({
   );
 }
 
+/** Each file column mapped onto one of the master's columns, or ignored (Add files and Import, #784). */
+export function ColumnMapping({
+  headers,
+  info,
+  mapping,
+  disabled,
+  onChange,
+}: {
+  headers: string[];
+  info: MasterTypeInfo;
+  mapping: Mapping;
+  disabled?: boolean;
+  onChange: (mapping: Mapping) => void;
+}) {
+  return (
+    <div className="af-columns">
+      {headers.map((h) => (
+        <label key={h}>
+          <span className="af-path">{h}</span>
+          <Select
+            size="small"
+            aria-label={`Column for ${h}`}
+            value={mapping[h] ?? ""}
+            disabled={disabled}
+            options={[
+              { value: "", label: "Ignore" },
+              ...info.columns.map((c) => ({ value: c.field, label: c.header })),
+            ]}
+            onChange={(field: string) => onChange({ ...mapping, [h]: field })}
+          />
+        </label>
+      ))}
+    </div>
+  );
+}
+
 /** The server's bulk report: a changed value on an existing id is reported, never overwritten (#782). */
-function OutcomeLine({ outcome }: { outcome: Outcome }) {
+export function OutcomeLine({ outcome }: { outcome: Outcome }) {
   if (outcome.error) return <Alert type="error" showIcon message={outcome.error} />;
   const report = outcome.imported ?? outcome.validated;
   if (!report) return null;

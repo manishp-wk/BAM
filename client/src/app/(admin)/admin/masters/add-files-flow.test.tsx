@@ -60,7 +60,10 @@ describe("Add files flow (#784 part 2)", () => {
     expect(await screen.findByText("1 table · 1 ready · 0 need mapping")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Check 1 table" }));
     expect(await screen.findByText(/Checked: 2 new \(nothing written yet\)/)).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm import" }));
+    // antd leaves loading in an effect: a click before that lands on a still-loading button
+    const confirm = screen.getByText("Confirm import").closest("button")!;
+    await waitFor(() => expect(confirm.className).not.toContain("ant-btn-loading"));
+    fireEvent.click(confirm);
     expect(await screen.findByText(/Imported: 2 new/)).toBeDefined();
 
     const parses = calls.filter((c) => c.path.startsWith("/admin/masters/parse"));
@@ -78,7 +81,7 @@ describe("Add files flow (#784 part 2)", () => {
       { mode: "validate-only", rows: [{ skill: "Intake" }, { skill: "Quote" }] },
       { mode: "upsert", rows: [{ skill: "Intake" }, { skill: "Quote" }] },
     ]);
-  });
+  }, 15_000);
 
   test("mui5_t24 a changed value on an existing id is reported as not overwritten; a low match starts unticked", async () => {
     fakeApi({
