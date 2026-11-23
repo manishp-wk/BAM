@@ -3,21 +3,29 @@ import { describe, expect, test, vi } from "vitest";
 
 import { PagePlaceholder } from "@/components/shell/page-placeholder";
 
-import { ErrorPanel, HashChip, LOCKED_MESSAGE, StatusBadge, WORKFLOW_STATES } from ".";
+import { ErrorPanel, HashChip, KNOWN_STATES, LOCKED_MESSAGE, StatusBadge } from ".";
 
 describe("StatusBadge", () => {
-  test.each(WORKFLOW_STATES)("e1_13_t04 known state %s has a label and colour", (state) => {
+  // KNOWN_STATES are the keys of a `satisfies Record<KnownState, Tone>` map, so they are every generated state
+  // (E1.18-T02: a state added to the contracts fails `tsc` until it has a tone).
+  test.each(KNOWN_STATES)("e1_18_t01 generated state %s renders a label and a tone", (state) => {
     const { container } = render(<StatusBadge status={state} />);
     const tag = container.querySelector(`[data-status="${state}"]`);
     expect(tag).not.toBeNull();
+    expect(tag?.className).toMatch(/^pill tone-(ok|warn|err|info|muted)$/);
     expect(tag?.textContent).toMatch(/^[A-Z][\w ]+$/);
     expect(tag?.textContent).not.toBe("UNKNOWN");
   });
 
-  test("e1_13_t04 unknown state renders neutral UNKNOWN", () => {
-    render(<StatusBadge status="XYZ" />);
-    expect(screen.getByText("UNKNOWN")).toBeDefined();
-  });
+  test.each(["XYZ", "", "constructor", "building"])(
+    "e1_18_t03 unrecognised status %j renders a neutral UNKNOWN badge",
+    (status) => {
+      const { container } = render(<StatusBadge status={status} />);
+      const tag = container.querySelector('[data-status="UNKNOWN"]');
+      expect(tag?.className).toBe("pill tone-muted");
+      expect(tag?.textContent).toBe("UNKNOWN");
+    },
+  );
 });
 
 describe("HashChip", () => {
