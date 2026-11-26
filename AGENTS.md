@@ -181,6 +181,10 @@ These targets are **created by the M0 issues with exactly these names**: #32 E1.
 
 ## Repo-specific gotchas
 
+- **Web platform baseline for `client/`: Baseline Widely available** (`modern-web-guidance` skill, #1121). Prefer native
+  `<dialog>`, `<details>` and current CSS over hand-rolled JS. Popover, Invoker Commands, anchor positioning and
+  `popover="hint"`/interest invokers are *not* Widely available: use them only with a conditional fallback or polyfill
+  (never loaded unconditionally). Do not enable the skill's `volatile-features` or `origin-trials`. Raise the floor only via ADR.
 - Issue text that says `apps/web`, `services/api`, `services/workers`, `packages/contracts` or `deploy/`
   means `client/`, `server/api`, `server/workers`, `server/contracts` and `compose/` (TD §6).
 - Milestone order beats phase number. E10.1 (phase 10) is M1, and E11.1/E12.1 are M2 because others depend on them.
