@@ -10,6 +10,7 @@ import type { ApiError } from "@/providers/data-provider";
 
 import {
   LAST_ADMIN_MESSAGE,
+  PICK_A_ROLE_MESSAGE,
   ROLES,
   STALE_USER_MESSAGE,
   ifMatch,
@@ -96,7 +97,7 @@ export function RolesDialog({
     user.portal_roles.filter((r) => r !== "super-admin"),
   );
   const { patch, error, pending } = usePatchUser(user);
-  const unchanged = [...roles].sort().join() === [...user.portal_roles].sort().join();
+  const unchanged = roles.toSorted().join() === user.portal_roles.toSorted().join();
 
   const save = async () => {
     const saved = await patch({ roles: roles as NonNullable<UserPatch["roles"]> });
@@ -131,6 +132,12 @@ export function RolesDialog({
           disabled: lastAdmin && r.value === "sbam-admin",
         }))}
       />
+      {roles.length === 0 && (
+        // #1140: say why Save is disabled, in the Invite dialog's words
+        <Typography.Paragraph type="danger" role="alert" style={{ marginTop: 12, marginBottom: 0 }}>
+          {PICK_A_ROLE_MESSAGE}
+        </Typography.Paragraph>
+      )}
       {lastAdmin && (
         <Typography.Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0 }}>
           {LAST_ADMIN_MESSAGE}: this is the only active admin.

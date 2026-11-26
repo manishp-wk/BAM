@@ -54,3 +54,6 @@ next-env.d.ts
 /runtime_registry.json
 # A real tenant's masters export for the Cognee spike re-run (#203): real data, never committed
 docs/reference/real-admin-export*.xlsx
+
+# modern-web-guidance is pin-only (#1121): guides are fetched via the pinned npx, never vendored
+.agents/skills/modern-web-guidance/guides/

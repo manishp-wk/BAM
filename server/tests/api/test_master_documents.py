@@ -166,6 +166,8 @@ _T09_FIXTURES: dict[str, str] = {
     "docx": "sample.docx",
     "eml": "with_attachment.eml",
     "go": "sample.go",
+    "htm": "sample.html",
+    "html": "sample.html",
     "jpeg": "photo.jpg",
     "jpg": "photo.jpg",
     "js": "sample.js",
@@ -317,7 +319,7 @@ def test_e3_8_t06_a_future_type_is_unsupported(h: DocsHarness, clamd: FakeClamd)
     assert clamd.scans == 0 and h.rows() == []
 
 
-@pytest.mark.parametrize("name", ["noext", "x.exe", "page.html", "a.parquet"])
+@pytest.mark.parametrize("name", ["noext", "x.exe", "song.mp3", "a.parquet"])
 def test_e3_8_an_extension_without_an_enabled_row_is_unsupported(h: DocsHarness, name: str) -> None:
     assert h.attach(name, b"hello\n").status_code == 415
 

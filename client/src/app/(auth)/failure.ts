@@ -5,7 +5,8 @@ import "server-only";
  * match the two (E2.5-T08). Only the error code is logged: never tokens or query strings.
  */
 export function failureReference(portal: string, error: string | undefined): string | undefined {
-  if (!error) return undefined;
+  // A blank (#1109) or too-long (#1158) username is the user's input, not a failed sign-in: nothing to log.
+  if (!error || error === "UsernameRequired" || error === "UsernameTooLong") return undefined;
   const reference = crypto.randomUUID();
   console.error(
     JSON.stringify({
