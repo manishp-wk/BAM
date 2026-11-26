@@ -170,6 +170,15 @@ def last_admin() -> ApiError:
     return ApiError(409, ErrorCode.LAST_ADMIN, "The tenant must keep at least one active admin")
 
 
+def self_deactivation() -> ApiError:
+    return ApiError(
+        409,
+        ErrorCode.CONFLICT,
+        "You can't deactivate your own account",
+        "Another admin can deactivate it.",
+    )
+
+
 LIST_ROLES = (ROLE_ADMIN, ROLE_FDE)
 AUDIT_MAX_RANGE = timedelta(days=92)
 ENTITY_TYPE = re.compile(r"^[a-z_]{1,64}$")
@@ -321,7 +330,9 @@ def update_user(
     if body.active is False:
         status = UserStatus.DEACTIVATED.value
     elif body.active and row.status == UserStatus.DEACTIVATED:
-        status = UserStatus.ACTIVE.value
+        # #1136: someone who never signed in goes back to INVITED (they become ACTIVE at their first
+        # sign-in, as any invite does); `last_login_at` is set on every sign-in, the first included.
+        status = (UserStatus.ACTIVE if row.last_login_at else UserStatus.INVITED).value
     roles_changed, status_changed = roles != row.portal_roles, status != row.status
     if not (roles_changed or status_changed):
         return row
@@ -329,6 +340,10 @@ def update_user(
     stays_admin = status == UserStatus.ACTIVE and ROLE_ADMIN in roles
     if was_admin and not stays_admin and not repo.other_active_admins(row.id):
         raise last_admin()
+    # #1135: an admin never deactivates their own account (it signs them out and locks them out);
+    # another admin can. After the last-admin check, so the sole admin still hears LAST_ADMIN.
+    if status_changed and status == UserStatus.DEACTIVATED and row.id == actor.user_id:
+        raise self_deactivation()
 
     old_roles, old_status = list(row.portal_roles), row.status
     row.portal_roles, row.status = roles, status
