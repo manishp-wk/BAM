@@ -200,6 +200,7 @@ LLM-dependent tests run against the **mock LLM provider** in CI (issue E1.15). F
 | `playwright-smoke` | `pnpm --dir client e2e` | no |
 
 Rules the pipeline keeps:
+- `secret-scan` uses gitleaks' default rules plus the `sbam-secret-assignment` rule in the repo-root `.gitleaks.toml` (#1118), which catches 16+ character values assigned to `*SECRET`, `*TOKEN`, `*PASSWORD`, `*_KEY` and `*KEYS` names, such as `openssl rand -hex 32` output. Its allowlist covers only `change-me-*` placeholders, the dev-only `dev1:` sample and deliberate test fixtures; keep it that narrow.
 - Every third-party action is pinned by commit SHA. The scanners (Trivy, Syft, gitleaks, hadolint) run as digest-pinned images, not actions.
 - `GITHUB_TOKEN` is `contents: read`. Only `image-scan` gets `packages: write`, and only its push steps use it.
 - PRs from forks get no secrets.
