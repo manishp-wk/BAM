@@ -13,7 +13,7 @@ non-certifying backend: these runs prove the wiring and never certify.
 
 Not run here, and why: E13.5-T02 (a call to a real host is `EGRESS_BLOCKED`) needs CubeSandbox's
 egress enforcement: the local backend cannot block or report egress. It runs when a KVM host is
-configured (`SANDBOX_MODE=cubesandbox`, `CUBE_API_URL`, `CUBE_PROXY_NODE_IP`, an egress source, and
+configured (`SANDBOX_MODE=CUBESANDBOX`, `CUBE_API_URL`, `CUBE_PROXY_NODE_IP`, an egress source, and
 `MOCK_API_URL` / `MOCK_API_IP` / `MOCK_CONTROL_TOKEN` reachable from the worker) and skips
 otherwise;
 see docs/runbooks/sandbox-host.md.
@@ -470,8 +470,12 @@ def test_e13_5_the_control_token_is_not_readable_from_inside_the_sandbox(
 
 
 def _cube_host_configured() -> str | None:
-    if os.environ.get("SANDBOX_MODE") != "cubesandbox" or not os.environ.get("CUBE_API_URL"):
-        return "no CubeSandbox host (SANDBOX_MODE, CUBE_API_URL): docs/runbooks/sandbox-host.md"
+    opted_in = os.environ.get("SANDBOX_MODE", "").strip() == SandboxMode.CUBESANDBOX.value
+    if not opted_in or not os.environ.get("CUBE_API_URL"):
+        return (
+            "no CubeSandbox host (SANDBOX_MODE=CUBESANDBOX, CUBE_API_URL): "
+            "docs/runbooks/sandbox-host.md"
+        )
     for name in ("MOCK_API_URL", "MOCK_API_IP", "MOCK_CONTROL_TOKEN"):
         if not os.environ.get(name):
             return f"{name} is not set for the CubeSandbox host"
