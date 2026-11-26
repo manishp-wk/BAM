@@ -11,6 +11,7 @@ description = "A 16+ character secret-looking value assigned to a SECRET / TOKEN
 # NAME=value, NAME: value or NAME = "value", where NAME ends in one of the repo's secret suffixes.
 # The name is UPPER_SNAKE like the repo's env vars (case-sensitive), so code identifiers such as
 # `subject_key="..."` are not matched.
+# ponytail: UPPER_SNAKE names only (env vars / compose); a secret in a lower-case code variable is left to the default rules; widen if that ever bites
 regex = '''[A-Z][A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|_KEY|KEYS)\s*[=:]\s*['"]?([A-Za-z0-9+/=_-]{16,})'''
 secretGroup = 1
 # A real value is random; names, words and counters are not. Keeps lines like KEY = "sbam-admin-pane-v1" out.
