@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:c84c3d75142631b07e9041ac5f7de4ba1e8e0bbe86bdda65b2c31eec5dbfd8ed
+// source-sha256:b6cd7d0a2d8270b040d9b44ada0b0217c20c9966d8394a9a5a047ddc83ce365b
 
 /**
  * Stable machine-readable error codes. Add new codes here; never rename or reuse one.
@@ -780,6 +780,9 @@ export interface SbamContracts {
   LoopSpec?: LoopSpec;
   SrimRuntimeDefaults?: SrimRuntimeDefaults;
   SrimDefaultsView?: SrimDefaultsView;
+  LicenseRow?: LicenseRow;
+  Licenses?: Licenses;
+  LicensesView?: LicensesView;
   EvalSuite?: EvalSuite;
   EvalsView?: EvalsView;
   LlmSlotModel?: LlmSlotModel;
@@ -3013,6 +3016,50 @@ export interface SrimDefaultsView {
   defaults: SrimRuntimeDefaults;
   /**
    * true while the tenant has not set its own values
+   */
+  is_default: boolean;
+}
+/**
+ * One row of the table. `id` is the row's own key (stable across edits), not "License ID".
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "LicenseRow".
+ */
+export interface LicenseRow {
+  /**
+   * Pattern: `^[A-Za-z0-9_-]{1,64}$`
+   */
+  id: string;
+  license_id?: string;
+  plan?: string;
+  seats?: string;
+  renewal?: string;
+  amount?: string;
+  billing_contact?: string;
+  status?: string;
+}
+/**
+ * `PUT /admin/licenses`: every row, in table order. A row left out is deleted.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "Licenses".
+ */
+export interface Licenses {
+  /**
+   * @maxItems 200
+   */
+  rows: LicenseRow[];
+}
+/**
+ * `GET/PUT /admin/licenses`: the tenant's rows (the defaults until it saves its own).
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "LicensesView".
+ */
+export interface LicensesView {
+  rows: LicenseRow[];
+  /**
+   * true while the tenant has not saved its own rows
    */
   is_default: boolean;
 }

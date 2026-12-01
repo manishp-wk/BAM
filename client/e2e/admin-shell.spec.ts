@@ -103,6 +103,7 @@ const PAGES = [
   ["/admin/integrations", "Tool Setup & Integrations"],
   ["/admin/srim-defaults", "SRIM runtime defaults"],
   ["/admin/token-caps", "Token caps"],
+  ["/admin/licenses", "License & Payments"],
 ] as const;
 
 for (const theme of ["light", "dark"] as const) {
