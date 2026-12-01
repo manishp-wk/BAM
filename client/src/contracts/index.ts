@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:b6cd7d0a2d8270b040d9b44ada0b0217c20c9966d8394a9a5a047ddc83ce365b
+// source-sha256:1c17a416d63457a7e7b2bb5cfd11523195112b838f7419fde51d832f87e4f6cc
 
 /**
  * Stable machine-readable error codes. Add new codes here; never rename or reuse one.
@@ -780,6 +780,8 @@ export interface SbamContracts {
   LoopSpec?: LoopSpec;
   SrimRuntimeDefaults?: SrimRuntimeDefaults;
   SrimDefaultsView?: SrimDefaultsView;
+  ObservabilitySignal?: ObservabilitySignal;
+  ObservabilityView?: ObservabilityView;
   LicenseRow?: LicenseRow;
   Licenses?: Licenses;
   LicensesView?: LicensesView;
@@ -3018,6 +3020,31 @@ export interface SrimDefaultsView {
    * true while the tenant has not set its own values
    */
   is_default: boolean;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "ObservabilitySignal".
+ */
+export interface ObservabilitySignal {
+  /**
+   * Pattern: `^OBS-\d{2,3}$`
+   */
+  id: string;
+  signal: string;
+  configuration: string;
+  scope: string;
+  owner: string;
+  updated: string;
+  status: "Enabled" | "Off";
+}
+/**
+ * `GET /admin/observability`: the signals, then the token usage rows.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "ObservabilityView".
+ */
+export interface ObservabilityView {
+  rows: ObservabilitySignal[];
 }
 /**
  * One row of the table. `id` is the row's own key (stable across edits), not "License ID".
