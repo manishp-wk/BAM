@@ -1,6 +1,6 @@
 // GENERATED — DO NOT EDIT. Source: server/contracts (Pydantic).
 // Regenerate with `make contracts`; CI fails if this file differs from a fresh generation.
-// source-sha256:ff84ade840e538c7e881d70fbf7e73098730006260477c4f4b0019e1331b12f7
+// source-sha256:c84c3d75142631b07e9041ac5f7de4ba1e8e0bbe86bdda65b2c31eec5dbfd8ed
 
 /**
  * Stable machine-readable error codes. Add new codes here; never rename or reuse one.
@@ -780,6 +780,8 @@ export interface SbamContracts {
   LoopSpec?: LoopSpec;
   SrimRuntimeDefaults?: SrimRuntimeDefaults;
   SrimDefaultsView?: SrimDefaultsView;
+  EvalSuite?: EvalSuite;
+  EvalsView?: EvalsView;
   LlmSlotModel?: LlmSlotModel;
   LlmSlotsView?: LlmSlotsView;
   SettingRow?: SettingRow;
@@ -3013,6 +3015,32 @@ export interface SrimDefaultsView {
    * true while the tenant has not set its own values
    */
   is_default: boolean;
+}
+/**
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "EvalSuite".
+ */
+export interface EvalSuite {
+  /**
+   * Pattern: `^EVAL-\d{2,3}$`
+   */
+  id: string;
+  suite: string;
+  dataset: string;
+  trigger: string;
+  score: string;
+  owner: string;
+  updated: string;
+  status: "Passing" | "Failing" | "Non-certifying" | "Blocked";
+}
+/**
+ * `GET /admin/evals`: one suite per project with test runs, newest run first.
+ *
+ * This interface was referenced by `SbamContracts`'s JSON-Schema
+ * via the `definition` "EvalsView".
+ */
+export interface EvalsView {
+  rows: EvalSuite[];
 }
 /**
  * One model of one slot: the primary (the default) or the fallback.
