@@ -57,6 +57,7 @@ ADRs record decisions that change how SBAM is built. Issue **E0.1** seeds this f
 | [0050](0050-account-approval-and-durable-provisioning.md) | Bound privileged approval, durable identity provisioning, Keycloak login assurance and vault-backed keys (#1338) | Accepted | extends ADRs 0045 and 0048 |
 | [0051](0051-vault-runtime-delivery.md) | Coherent Vault runtime delivery (#1345) | Proposed | refines 0014 |
 | [0052](0052-shared-cubesandbox-host-and-gateway.md) | One shared CubeSandbox KVM host behind an access gateway: loopback-only upstream, hashed-token auth, ledger-based ownership (404), atomic quotas, template rollback, systemd recovery; certifying mode stays off until real egress evidence exists | Accepted | refines ADR 0023 |
+| [0053](0053-cubesandbox-testing-server-evaluation.md) | Measured evaluation for the shared testing server: egress evidence service, gateway hardening, capacity, nested KVM vs bare metal, tailnet vs WireGuard, template channels, shared-infra review | Accepted | refines ADR 0052 |
 
 Every C-01…C-55 is owned by exactly one ADR (a row in its Decision table, copied verbatim from PLAN §3). Each open item carries its PLAN §30 default, marked *default, pending owner answer* until the owner decides. Check with `python docs/adr/check_coverage.py`; a unit test runs it in CI.
 
