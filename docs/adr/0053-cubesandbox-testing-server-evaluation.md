@@ -108,6 +108,20 @@ nodes, and the one-click bare-metal installer wants an XFS volume at `/data/cube
 - What it costs: capacity is bounded by the guest (4 vCPU, 8 GB, CPU oversubscribed 2x by CubeMaster); the guest is one QEMU
   process, a single point of failure, restored in 37 s.
 
+- **Representative workloads** (`ops/cubesandbox/benchmark.py`, median of 3, same payload in a native 1-CPU container of the runtime image and in a microVM, 2026-12-04):
+
+  | workload | native s | microVM s | ratio |
+  |---|---|---|---|
+  | CPU-bound loop | 1.27 | 1.40 | 1.10 |
+  | sqlite insert/select (the shape of the handoff/state queries) | 0.86 | 0.92 | 1.08 |
+  | JSON encode/decode | 0.40 | 0.53 | 1.33 |
+  | 150 subprocess spawns | 1.76 | 2.22 | 1.26 |
+  | 6000 small files written and read | 0.30 | 0.58 | 1.90 |
+  | first touch of 400 MB of memory | 0.04 | 2.23 | **52** |
+  | VM create + first exec | | 0.19 s | |
+
+  Typical BAM sandbox jobs (tool code, a small embedded database, a few subprocesses) cost 1.1–1.3x; file-heavy jobs up to 1.9x; **allocation-heavy jobs are the outlier**: first touch of fresh memory in a microVM restored from a snapshot costs about 5.5 ms/MB (copy-on-write page faults through two virtualisation layers). I could not separate nesting from the snapshot mechanism without bare metal, so the 52x is attributed to "snapshot restore plus nesting", not to nesting alone. It matters only for tests that allocate hundreds of MB; the 1 GiB VM cap bounds the worst case at a few seconds.
+
 **Decision.** Stay on the nested guest for testing and do not repartition, add XFS or move to bare metal. If more capacity is
 needed, raise the guest (`CUBE_VM_CPUS`, `CUBE_VM_MEMORY_MB`); the host has room (20 threads, 64 GB, a 4 vCPU/8 GB guest).
 **Staging:** unchanged unless load tests there disagree. **Production:** bare metal per upstream, because the support position and the
