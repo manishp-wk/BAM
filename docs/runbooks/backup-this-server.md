@@ -14,13 +14,13 @@ The repository is a restic rest-server (append-only, TLS, per-environment login)
 |---|---|---|---|
 | PostgreSQL: `sbam`, `temporal`, `temporal_visibility`, `keycloak`, `langfuse` | `backup.sh` → `pg_dump -Fc` per DB (consistent snapshot) | nightly 02:30 UTC (`sbam-backup.timer`) | read back from the repository and re-hashed after every upload |
 | Volumes `sbam_storage` (uploaded files, **generated code bundles**, tests) and `sbam_cognee_data` | `backup.sh` → tar via a network-less container | same set | same |
-| OpenBao (the vault) | `ops/backup/vault-backup.sh` → fsfreeze + LVM snapshot of the **encrypted** LV, streamed to restic (tag `vault-lv`) | weekly Sun 03:20 UTC (`sbam-vault-backup.timer`) | read back and re-hashed; no plaintext ever written; restore needs the LUKS passphrase |
+| OpenBao (the vault) | `ops/backup/vault-backup.sh` → fsfreeze + LVM snapshot of the **encrypted** LV, streamed to restic into its **own repository** `sbam-vault` (own rest-server login `sbam-vault`, own restic key `backup_vault_repo_password`, env file `/etc/sbam/vault-backup.env`; tag `vault-lv`) | weekly Sun 03:20 UTC (`sbam-vault-backup.timer`) | read back and re-hashed; no plaintext ever written; restore needs the LUKS passphrase; `verify-vault-restore.sh` checks the image is the vault's LUKS2 container (UUID) without the passphrase |
 | `/etc` (incl. `/etc/sbam/secrets`, `/etc/digibull`), `/home` (compose `.env`, edge Caddy config and ACME state, CubeSandbox `secrets/` and `state/`, monitoring data, infra repo) | host-level restic (`digibull-backup`, nightly) | nightly | by that job's own `restic check` (weekly subset) |
 | CubeSandbox guest image (13 GB qcow2) | **deliberately not backed up** (now excluded from `digibull-backup`) | | see below |
 | Regenerable: `clamav_db`, `web_node_modules`, `web_next`, `promptfoo-jobs`, `toolchain-jobs`, the local `registry` | not backed up | | rebuilt by `make up`/images |
 | Other workloads' VM disks (`/home/admin/digishell-vm*`, 40 GB raw each) | copied **live** by the host-level job | | **not crash-safe** (not mine; owners should decide: stop-and-copy with `digibull-vmctl stop`, or exclude) |
 
-Retention: every set of the last 30 days plus the newest (`backup-prune.sh`, daily 04:10 UTC, `sbam-backup-prune.timer`). The size on disk is 235 MB for the first two snapshots (the 8 GiB vault image compresses to almost nothing).
+Retention, independent per repository (daily 04:10 UTC, `sbam-backup-prune.timer`): application sets keep every set of the last 30 days plus the newest and anything tagged `keep` (`backup-prune.sh`); the vault repository keeps 8 weekly, 6 monthly, the newest and anything tagged `keep` (`prune-vault.sh`). A snapshot tagged `keep` is never pruned. The size on disk is 235 MB for the first two snapshots (the 8 GiB vault image compresses to almost nothing).
 
 ### Why the guest image is not backed up (and how it is recovered)
 
@@ -30,17 +30,17 @@ by `cubesandbox-host.sh bootstrap && install`, the upstream commit is pinned (`f
 
 ## Secrets of the backup system (owner action)
 
-Two secrets exist only on this server, in `/etc/sbam/secrets/` (root, 0400): `backup_repo_password` (the restic key: **without it no backup can be read**) and `backup_rest_password`. A copy of `backup_repo_password` must be kept **offline** (password manager):
+Four secrets exist only on this server, in `/etc/sbam/secrets/` (root, 0400): `backup_repo_password` and `backup_rest_password` (application sets) and `backup_vault_repo_password` and `backup_vault_rest_password` (the vault repository). Each restic key is **needed to read its repository**: keep both offline. A copy of `backup_repo_password` must be kept **offline** (password manager):
 `sudo cat /etc/sbam/secrets/backup_repo_password` at your own terminal. I did not display or copy them. `/etc/sbam-backup/keys/sbam-dev.password` is the same key for retention. The LUKS passphrase is a separate secret held by its owner.
 
 ## Restoration
 
 | Need | Command | Notes |
 |---|---|---|
-| Prove the newest set restores | `sudo ops/backup/verify-restore.sh` | restores **from the encrypted repository**, checks `manifest.json`, restores the 5 DBs into a throwaway network-less PostgreSQL, compares table counts with live. 2026-12-04: ALL MATCH (sbam 58, temporal 40, temporal_visibility 3, keycloak 101, langfuse 0 tables); RPO 47 s, restore 12 s |
+| Prove the newest set restores | `sudo ops/backup/verify-restore.sh` | selects the **application set by tag** (never "newest snapshot"), restores it **from the encrypted repository**, validates type (a set id, this environment, only dumps and tars), manifest hashes and PostgreSQL compatibility (dump major ≤ target), then restores every database the manifest lists into a throwaway network-less PostgreSQL and compares table counts with live. 2026-12-04: ALL MATCH (sbam 58, temporal 40, temporal_visibility 3, keycloak 101, langfuse 0 tables); RPO 47 s, restore 12 s |
 | Full drill on a clean VM | `scripts/restore-drill.sh` (monthly, E16.5) | refuses to run next to live SBAM volumes: needs another machine or a fresh host |
 | One database | `restic dump <set> /data/<set>/sbam.dump | docker exec -i … pg_restore -d sbam` | |
-| Vault | `restic dump --tag vault-lv latest sbam_secure.img | dd of=/dev/<new LV> bs=4M`, `cryptsetup open`, mount, `systemctl start bam-vault` | needs the passphrase and authorization; never on a shared host without both |
+| Vault | `restic -r …/sbam-vault dump --tag vault-lv latest sbam_secure.img | dd of=/dev/<new LV> bs=4M` (login `sbam-vault`, key `backup_vault_repo_password`), `cryptsetup open`, mount, `systemctl start bam-vault` | needs the passphrase and authorization; never on a shared host without both |
 
 ## Offsite / independent copy: options (decision needed)
 

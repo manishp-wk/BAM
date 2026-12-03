@@ -16,7 +16,7 @@ Rule for this page: **infrastructure acceptance** (can the platform host, move, 
 |---|---|---|---|
 | Live database and volumes as of 2026-12-04 | 5 databases (sbam head `0078_tenant_licenses`), `storage`, `cognee_data` | the running stack | not modified by any of this work |
 | Verified backup set `20261203T215302Z` | `pg_dump -Fc` ×5, volume tars, manifest; restored into an isolated PostgreSQL with equal table counts | restic repo `sbam-dev`, tag **`keep`** | retention now honours `--keep-tag keep` (`scripts/backup-prune.sh`, one line, for review) |
-| Encrypted vault image | LUKS volume snapshot | same repo, tags `vault-lv`, **`keep`** | same |
+| Encrypted vault image | LUKS volume snapshot | `sbam-dev` repo (original) **and** copied to the separate `sbam-vault` repo, tags `vault-lv`, **`keep`** | same; the original is untouched |
 | E19/E20 run | the current end-to-end workflow as a reference | `~/rehearsal/e2e-diag-*` + the run log | recorded in the matrix below |
 
 Take one more pinned set when the E19/E20 baseline ends (`sudo systemctl start sbam-backup`, then tag it `keep` on the backup host) so the baseline includes its data.
