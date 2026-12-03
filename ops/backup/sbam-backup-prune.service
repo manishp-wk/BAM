@@ -6,5 +6,6 @@ After=docker.service
 [Service]
 Type=oneshot
 ExecStart=/opt/sbam/bin/backup-prune.sh sbam-dev
+ExecStart=/opt/sbam/bin/prune-vault.sh
 Nice=10
 IOSchedulingClass=idle

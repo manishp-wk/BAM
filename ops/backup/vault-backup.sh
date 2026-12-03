@@ -11,7 +11,9 @@
 # is built to recover from. Needs free extents in the volume group for the copy-on-write area (SNAP_SIZE, default 1G).
 # Restore: restic dump <snapshot> sbam_secure.img | dd of=<new LV> ; cryptsetup open ; mount ; start OpenBao (needs the passphrase).
 set -euo pipefail
-. /etc/sbam/backup.env
+# Its own repository, login and restic key (ADR 0054): a compromise or a mistake in the application backups cannot touch the vault
+# backups, and BAM's restore tools, which select "latest", never see an 8 GiB volume image.
+. "${VAULT_BACKUP_ENV:-/etc/sbam/vault-backup.env}"
 S=/etc/sbam/secrets
 RESTIC="restic/restic:0.19.1@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510"
 MNT="${VAULT_MOUNT:-/srv/sbam-secure}"; VG="${VAULT_VG:-DigiBullServer1-vg}"; LV="${VAULT_LV:-sbam_secure}"
@@ -26,9 +28,9 @@ fsfreeze -f "$MNT"
 lvcreate -s -n "$SNAP" -L "$SNAP_SIZE" "$VG/$LV" >/dev/null
 fsfreeze -u "$MNT"; thawed=1
 echo "snapshot taken; filesystem thawed"
-restic() { docker run --rm -i -v "$S/backup_repo_password:/run/p:ro" -v "$BACKUP_CACERT:/run/ca:ro" \
+restic() { docker run --rm -i -v "$VAULT_REPO_PASSWORD_FILE:/run/p:ro" -v "$BACKUP_CACERT:/run/ca:ro" \
   -e RESTIC_REPOSITORY="rest:https://$BACKUP_HOST/$BACKUP_USER/" -e RESTIC_PASSWORD_FILE=/run/p -e RESTIC_REST_USERNAME="$BACKUP_USER" \
-  -e RESTIC_REST_PASSWORD="$(cat "$S/backup_rest_password")" -e RESTIC_HOST="sbam-dev" "$RESTIC" --cacert /run/ca "$@"; }
+  -e RESTIC_REST_PASSWORD="$(cat "$VAULT_REST_PASSWORD_FILE")" -e RESTIC_HOST="sbam-vault" "$RESTIC" --cacert /run/ca "$@"; }
 want="$(dd if="/dev/$VG/$SNAP" bs=4M status=none | sha256sum | cut -d' ' -f1)"
 dd if="/dev/$VG/$SNAP" bs=4M status=none | restic backup --quiet --stdin --stdin-filename sbam_secure.img --tag vault-lv
 got="$(restic dump --tag vault-lv latest sbam_secure.img | sha256sum | cut -d' ' -f1)"

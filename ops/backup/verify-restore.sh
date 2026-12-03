@@ -30,6 +30,21 @@ bad = [f for f, v in m["files"].items() if hashlib.sha256((d / f).read_bytes()).
 print(f"manifest: {len(m['files'])} files, {'ALL MATCH' if not bad else 'MISMATCH ' + ', '.join(bad)}")
 sys.exit(1 if bad else 0)
 PY
+# Type and compatibility, not just integrity: this must be an application set (not a volume image), for this environment, whose dumps
+# were made by a PostgreSQL major version the restore target can read.
+python3 - "$dir" "${BACKUP_ENV:-dev}" <<'PY'
+import json, re, sys, pathlib
+d = pathlib.Path(sys.argv[1]); m = json.load(open(d / "manifest.json"))
+assert re.fullmatch(r"\d{8}T\d{6}Z", m.get("set", "")), "manifest.set is not a set id: this is not an application backup set"
+assert m.get("env") == sys.argv[2], f"manifest.env {m.get('env')!r} is not {sys.argv[2]!r}"
+bad = [f for f in m["files"] if not f.endswith((".dump", ".tar"))]
+assert not bad and any(f.endswith(".dump") for f in m["files"]), f"unexpected files in a set: {bad}"
+print(f"type: application set {m['set']} for env {m['env']}, {len(m['files'])} files")
+PY
+dumpver="$(docker run --rm --network none -v "$dir:/set:ro" "$PG" pg_restore --list /set/$(ls "$dir" | grep -m1 '\.dump$') 2>/dev/null | sed -n 's/^;[[:space:]]*Dumped from database version:[[:space:]]*\([0-9]*\).*/\1/p' | head -1)"
+targetver="$(docker run --rm "$PG" postgres --version | sed -E 's/.* ([0-9]+)\..*/\1/')"
+[ -n "$dumpver" ] && [ "$dumpver" -le "$targetver" ] || { echo "FAIL dump from PostgreSQL ${dumpver:-?} cannot be restored by $targetver"; exit 1; }
+echo "compatibility: dumps from PostgreSQL $dumpver, restore target $targetver"
 docker run -d --name verify-restore-pg --network none -e POSTGRES_PASSWORD=verify -v "$dir:/set:ro" "$PG" >/dev/null
 for _ in $(seq 1 40); do docker exec verify-restore-pg pg_isready -U postgres >/dev/null 2>&1 && break; sleep 1; done
 live="$(docker ps -q --filter label=com.docker.compose.project=sbam --filter label=com.docker.compose.service=postgres)"
