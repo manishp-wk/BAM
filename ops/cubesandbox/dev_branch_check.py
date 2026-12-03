@@ -70,10 +70,10 @@ def main() -> int:
 
     results.append(("branch template hash differs from hosted BAM's", branch_hash != hosted_hash))
     out, err = asyncio.run(run_vm(CubeSettings(**base, template_build_hash=branch_hash, template_channel=channel), digest, probe))
-    marker = (dev_root / "compose/sandbox-runner/harness/run_cases.py").read_text().strip().splitlines()[-1]
+    marker = (dev_root / "compose/sandbox-runner/harness/run_cases.py").read_text().strip().splitlines()[-1].strip()
     results.append((f"developer worker: VM from the channel alias runs the BRANCH harness ({err or 'created'})", err is None and out == marker))
     out, err = asyncio.run(run_vm(CubeSettings(**base, template_build_hash=hosted_hash), digest, probe))
-    hosted_marker = Path(__file__).resolve().parents[2].joinpath("compose/sandbox-runner/harness/run_cases.py").read_text().strip().splitlines()[-1]
+    hosted_marker = Path(__file__).resolve().parents[2].joinpath("compose/sandbox-runner/harness/run_cases.py").read_text().strip().splitlines()[-1].strip()
     results.append((f"hosted-style worker: default alias still runs the unchanged harness ({err or 'created'})", err is None and out == hosted_marker and out != marker))
     out, err = asyncio.run(run_vm(CubeSettings(**base, template_build_hash=hosted_hash, template_channel=channel), digest, probe))
     results.append((f"hosted worker pointed at the channel alias is refused ({err})", out is None and err is not None))

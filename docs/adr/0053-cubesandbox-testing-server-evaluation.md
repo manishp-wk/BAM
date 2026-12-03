@@ -143,6 +143,8 @@ gets a different digest and a different alias. Verified: a derived image (`skill
 reporting its own `/etc/sbam-runtime`, the dev one also seeing its marker file and BAM's not; BAM's alias and state were untouched.
 Developers cannot register templates (the gateway refuses `/templates` for them), so a template for them is an operator build.
 
+**Harness-only change, verified 2026-12-04 (`ops/cubesandbox/dev_branch_check.py`):** with `sbam_contracts/template_channel.py` and `SANDBOX_TEMPLATE_CHANNEL`, a simulated developer checkout whose harness differs (template build hash `29b9…` vs hosted `ce58…`) was built as channel `alice` (`sbam-rt-alice-<hex>`, 16 s). A worker configured like the developer's created a real VM from it and the VM ran **the branch's harness**; a worker configured like hosted BAM still got the unchanged harness from the default alias; and the hosted worker pointed at the channel alias was **refused with `TEMPLATE_DIGEST_MISMATCH`**. The alias collision described below is therefore closed for harness-only changes; it remains for builds that skip the channel.
+
 **Limit, not fixed here:** the alias does not contain the template *build hash* (harness and worker code). Two builds from the same runtime
 digest but different harness code would fight over one alias, and the shared contract that derives it (`server/contracts`, owned by D3)
 is outside this change. Proposed follow-up: an optional alias namespace, e.g. `sbam-rt-<channel>-<hex>`, set by an env var in both the
