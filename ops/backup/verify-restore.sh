@@ -4,7 +4,7 @@
 #   sudo ops/backup/verify-restore.sh [--set <id>|latest]
 #
 # Restores the newest (or a named) set FROM THE RESTIC REPOSITORY (not from the local work files), checks every file against
-# manifest.json, restores the five databases into a throwaway PostgreSQL on a network-less container, and compares table counts
+# manifest.json, restores every database in the set into a throwaway PostgreSQL on a network-less container, and compares table counts
 # with the live databases. Touches nothing live. Prints RPO (age of the set) and RTO (restore time). Exit 0 only if everything holds.
 set -euo pipefail
 S=/etc/sbam/secrets; ENVF=/etc/sbam/backup.env
@@ -17,7 +17,9 @@ t0=$(date +%s)
 restic() { docker run --rm -v "$W:/restore" -v "$S/backup_repo_password:/run/p:ro" -v "$BACKUP_CACERT:/run/ca:ro" \
   -e RESTIC_REPOSITORY="rest:https://$BACKUP_HOST/$BACKUP_USER/" -e RESTIC_PASSWORD_FILE=/run/p -e RESTIC_REST_USERNAME="$BACKUP_USER" \
   -e RESTIC_REST_PASSWORD="$(cat "$S/backup_rest_password")" "$RESTIC" --cacert /run/ca "$@"; }
-restic restore "$set_id" --target /restore >/dev/null
+# Database sets are tagged sbam-<env> (and set:<id>); the vault image (tag vault-lv, 8 GiB) must never be "latest" here.
+if [ "$set_id" = latest ]; then sel=(latest --tag "sbam-${BACKUP_ENV:-dev}"); else sel=(latest --tag "set:$set_id"); fi
+restic restore "${sel[@]}" --target /restore >/dev/null
 dir="$(find "$W" -name manifest.json -printf '%h\n' | head -1)"
 [ -n "$dir" ] || { echo "FAIL no manifest in the restored snapshot"; exit 1; }
 sid="$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['set'])" "$dir/manifest.json")"
@@ -31,8 +33,11 @@ PY
 docker run -d --name verify-restore-pg --network none -e POSTGRES_PASSWORD=verify -v "$dir:/set:ro" "$PG" >/dev/null
 for _ in $(seq 1 40); do docker exec verify-restore-pg pg_isready -U postgres >/dev/null 2>&1 && break; sleep 1; done
 live="$(docker ps -q --filter label=com.docker.compose.project=sbam --filter label=com.docker.compose.service=postgres)"
-fail=0
-for db in sbam temporal temporal_visibility keycloak langfuse; do
+fail=0; dbs=(); vols=()
+# The databases and volumes are whatever the set holds (its manifest), not a list in this script: a reworked schema, another
+# database or a new volume needs no change here.
+for f in $(python3 -c "import json,sys;print(*sorted(json.load(open(sys.argv[1]))['files']))" "$dir/manifest.json"); do case "$f" in *.dump) dbs+=("${f%.dump}") ;; *.tar) vols+=("${f%.tar}") ;; esac; done
+for db in "${dbs[@]}"; do
   docker exec verify-restore-pg createdb -U postgres "$db"
   docker exec verify-restore-pg pg_restore -U postgres -d "$db" --no-owner --no-privileges "/set/$db.dump" >/dev/null 2>&1 || true
   q="select count(*) from information_schema.tables where table_schema not in ('pg_catalog','information_schema')"
@@ -41,7 +46,7 @@ for db in sbam temporal temporal_visibility keycloak langfuse; do
   printf '  %-20s tables restored=%s live=%s %s\n' "$db" "$a" "$b" "$([ "$a" = "$b" ] && echo OK || echo DIFFERENT)"
   [ "$a" = "$b" ] || fail=1
 done
-for v in storage cognee_data; do tar -tf "$dir/$v.tar" >/dev/null && echo "  volume $v.tar: readable" || fail=1; done
+for v in "${vols[@]}"; do tar -tf "$dir/$v.tar" >/dev/null && echo "  volume $v.tar: readable" || fail=1; done
 age=$(( $(date +%s) - $(date -u -d "$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['finished'])" "$dir/manifest.json")" +%s) ))
 echo "set $sid: RPO (age) ${age}s, restore time (RTO for this data) $(( $(date +%s) - t0 ))s"
 [ "$fail" = 0 ] && echo "RESTORE VERIFIED" || { echo "RESTORE FAILED"; exit 1; }
