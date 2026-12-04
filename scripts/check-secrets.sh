@@ -4,16 +4,18 @@
 #   scripts/check-secrets.sh [--env dev|staging|prod] [--dir /etc/sbam/secrets] [--env-file /etc/sbam/<env>.env]
 #
 # Checks: every secret that compose.deploy.yaml mounts exists as a regular file (no symlink), is mode 0400,
-# owned by root, non-empty and not a template placeholder; database passwords are URL-safe (they are placed in a
+# owned by root with the secrets group (0440), non-empty and not a template placeholder; database passwords are URL-safe (they are placed in a
 # connection URL); and the VM's env file holds no real secret, only empty or placeholder values (the real values are
 # only in the secret files). Prints no secret. Exit 1 when anything fails. Provision with:
-#   install -m 0400 -o root -g root /dev/stdin /etc/sbam/secrets/<name> <<<"$(openssl rand -hex 32)"
+#   groupadd --gid 10100 sbam-secrets   # once per VM (SBAM_SECRETS_GID)
+#   install -m 0440 -o root -g sbam-secrets /dev/stdin /etc/sbam/secrets/<name> <<<"$(openssl rand -hex 32)"
 set -u
 
 DIR=${SBAM_SECRETS_DIR:-/etc/sbam/secrets}
 ENV_NAME=prod
 ENV_FILE=
 OWNER_UID=${SBAM_SECRETS_OWNER_UID:-0} # tests run unprivileged and set this to their own uid
+GROUP_GID=${SBAM_SECRETS_GID:-10100}   # the group compose.deploy.yaml adds to every service that mounts secrets (group_add)
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -37,9 +39,12 @@ for name in $DB_SECRETS $OTHER_SECRETS; do
   f="$DIR/$name"
   if [ ! -e "$f" ] && [ ! -L "$f" ]; then bad "$name" "missing"; continue; fi
   if [ -L "$f" ] || [ ! -f "$f" ]; then bad "$name" "must be a regular file, not a symlink or directory"; continue; fi
-  mode=$(stat -c '%a' "$f"); owner=$(stat -c '%u' "$f")
-  [ "$mode" = "400" ] || bad "$name" "mode is $mode, must be 0400"
+  mode=$(stat -c '%a' "$f"); owner=$(stat -c '%u' "$f"); group=$(stat -c '%g' "$f")
+  # root:<secrets group> 0440: Compose ignores per-secret uid/gid/mode outside Swarm, so the service user (10001, 1000, ...) reads the
+  # file through the supplementary group in compose.deploy.yaml. Nobody else on the VM can read it: not world, not the group of anyone else.
+  [ "$mode" = "440" ] || bad "$name" "mode is $mode, must be 0440"
   [ "$owner" = "$OWNER_UID" ] || bad "$name" "owned by uid $owner, must be uid $OWNER_UID"
+  [ "$group" = "$GROUP_GID" ] || bad "$name" "group is gid $group, must be gid $GROUP_GID (the secrets group)"
   value=$(cat "$f" 2>/dev/null || true)
   if [ -z "$value" ]; then
     # Dev VMs use the mock LLM provider and need no OpenRouter key; the file must still exist.

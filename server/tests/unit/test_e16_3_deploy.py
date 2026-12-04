@@ -137,13 +137,15 @@ def test_e16_3_t04_inline_password_fails(configs: dict[str, dict[str, Any]]) -> 
 def test_e16_3_t04_secret_definition_rules(configs: dict[str, dict[str, Any]]) -> None:
     cfg = copy.deepcopy(configs["prod"])
     cfg["secrets"]["auth_secret"] = {"environment": "AUTH_SECRET"}
-    cfg["services"]["sbam-web"]["secrets"][0]["mode"] = "0644"
+    cfg["services"]["sbam-web"]["secrets"][0][
+        "mode"
+    ] = "0644"  # Compose ignores it: the lint says so
     cfg["services"]["sbam-web"]["environment"][
         "AUTH_SECRET_FILE"
     ] = "/run/secrets/not_granted"  # noqa: S105
     found = errors(lint.lint_config(cfg, "prod"))
     assert any("R8 auth_secret" in f and "`file:` secret" in f for f in found)
-    assert any("R8 sbam-web" in f and "mode 0400" in f for f in found)
+    assert any("R8 sbam-web" in f and "uid/gid/mode" in f and "ignores" in f for f in found)
     assert any("R8 sbam-web" in f and "not granted" in f for f in found)
 
 
@@ -696,13 +698,17 @@ def _write_secrets(directory: Path, **overrides: str | None) -> None:
             continue
         path = directory / name
         path.write_text(value + "\n", encoding="utf-8")
-        path.chmod(0o400)
+        path.chmod(0o440)  # root:secrets-group 0440; the test's own uid and gid stand in for them
 
 
 def _check_secrets(
     directory: Path, *args: str, env_name: str = "prod"
 ) -> subprocess.CompletedProcess[str]:
-    env = {**os.environ, "SBAM_SECRETS_OWNER_UID": str(os.getuid())}
+    env = {
+        **os.environ,
+        "SBAM_SECRETS_OWNER_UID": str(os.getuid()),
+        "SBAM_SECRETS_GID": str(os.getgid()),
+    }
     cmd = [BASH, str(REPO / "scripts" / "check-secrets.sh"), "--env", env_name]
     return subprocess.run(  # noqa: S603 - fixed argv, test-owned paths
         [*cmd, "--dir", str(directory), *args],
@@ -713,7 +719,7 @@ def _check_secrets(
     )
 
 
-def test_e16_3_secrets_complete_and_0400_passes(tmp_path: Path) -> None:
+def test_e16_3_secrets_complete_and_0440_passes(tmp_path: Path) -> None:
     _write_secrets(tmp_path)
     out = _check_secrets(tmp_path)
     assert out.returncode == 0, out.stdout
@@ -736,12 +742,16 @@ def test_e16_3_secrets_names_match_compose_secrets_and_script() -> None:
     assert (listed[0].group(1) + " " + listed[1].group(1)).split() == SECRET_NAMES
 
 
-@pytest.mark.parametrize("mode", [0o600, 0o640, 0o444, 0o440])
+@pytest.mark.parametrize("mode", [0o400, 0o600, 0o640, 0o444, 0o666])
 def test_e16_3_secrets_wrong_mode_fails(tmp_path: Path, mode: int) -> None:
     _write_secrets(tmp_path)
     (tmp_path / "auth_secret").chmod(mode)
     out = _check_secrets(tmp_path)
-    assert out.returncode == 1 and "auth_secret: mode is" in out.stdout
+    assert (
+        out.returncode == 1
+        and "auth_secret: mode is" in out.stdout
+        and "must be 0440" in out.stdout
+    )
 
 
 def test_e16_3_secrets_missing_empty_placeholder_and_unsafe_fail(
@@ -1043,3 +1053,32 @@ def test_a33_t07_tusd_allows_cross_origin_calls_only_from_the_portal() -> None:
         "\\z"
     )  # anchored both ends
     assert "TUSD_CORS_ORIGIN" in (COMPOSE / ".env.example").read_text(encoding="utf-8")
+
+
+def test_e16_3_secrets_wrong_group_fails(tmp_path: Path) -> None:
+    """A file with the wrong group is unreadable by the services or readable by the wrong ones."""
+    _write_secrets(tmp_path)
+    env = {
+        **os.environ,
+        "SBAM_SECRETS_OWNER_UID": str(os.getuid()),
+        "SBAM_SECRETS_GID": str(os.getgid() + 1),
+    }
+    out = subprocess.run(  # noqa: S603 - fixed argv, test-owned paths
+        [BASH, str(REPO / "scripts" / "check-secrets.sh"), "--env", "prod", "--dir", str(tmp_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    assert (
+        out.returncode == 1 and "group is gid" in out.stdout and "the secrets group" in out.stdout
+    )
+
+
+def test_e16_3_every_service_that_mounts_secrets_has_the_secrets_group() -> None:
+    """The deploy overlay uses group_add, not per-secret uid/gid/mode (ignored outside Swarm)."""
+    text = (COMPOSE / "compose.deploy.yaml").read_text(encoding="utf-8")
+    assert not re.search(
+        r"\b(uid|gid|mode):", text
+    ), "Compose ignores per-secret uid/gid/mode outside Swarm"
+    assert 'group_add: ["${SBAM_SECRETS_GID:-10100}"]' in text

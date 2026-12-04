@@ -63,6 +63,8 @@ Check it by hand once:
 - **Deploy user:** a `deploy` user, member of the `docker` group (that is root-equivalent, so only this key logs in as it). Its `authorized_keys` holds only the public half of `DEPLOY_SSH_KEY`.
 - **Releases folder:** `install -d -o deploy -g deploy /opt/sbam/releases`.
 - **Env file:** `/etc/sbam/<env>.env`, readable by `deploy` (mode `0640`, group `deploy`).
+- **Secrets group and files:** `groupadd --gid 10100 sbam-secrets` once (the gid is `SBAM_SECRETS_GID`, default 10100). Every file in `/etc/sbam/secrets/` is `root:sbam-secrets`, mode `0440`
+  (`install -m 0440 -o root -g sbam-secrets /dev/stdin /etc/sbam/secrets/<name> <<<"$(openssl rand -hex 32)"`); `scripts/check-secrets.sh` enforces it. Nobody else on the VM can read them.
 - **SSH:** sshd listens on the Netbird address only (`docs/runbooks/prerequisites.md`).
 
 ## Run it
@@ -101,3 +103,17 @@ Record the run in the release PR.
 Deploy the previous release again: `scripts/deploy.sh --id <previous id> --release /opt/sbam/releases/<previous id>/release.env --bundle /opt/sbam/releases/<previous id>`. It takes the same path, and its digests are already pulled.
 
 If `log.jsonl` shows `rollback_failed`, the previous release is unhealthy too. Check `docker compose ps` and the service logs, then escalate to the platform on-call.
+
+## How secrets reach the containers (and how to rotate them)
+
+Docker Compose ignores a secret's `uid`, `gid` and `mode` outside Swarm ("not supported outside Swarm mode and will be ignored"): the file keeps the owner and mode it has on the VM. So the files are
+`root:sbam-secrets 0440`, and `compose.deploy.yaml` gives every service that mounts secrets the supplementary group (`group_add: ["${SBAM_SECRETS_GID:-10100}"]`). A service runs as its own non-root user (10001, 1000, ...),
+reads only the secrets it mounts, through that group; `compose/secrets/with-secrets.sh` turns each `NAME_FILE` into `NAME` for its own process tree only. No file is world-readable, no container runs as root for this.
+`scripts/compose_lint.py` (rule R8) fails a deploy overlay that declares the ignored attributes or mounts secrets without the group.
+
+- **Rotation.** Write the new file atomically (`install -m 0440 -o root -g sbam-secrets /dev/stdin <name>.new && mv -f <name>.new <name>`), then recreate the services that mount it
+  (`docker compose ... up -d --force-recreate <service>`; secrets are read at start). A database password changes in PostgreSQL first (`ALTER ROLE`), then the file, then the services; the tusd hook secret and the upload-token key
+  must stay different (`check-secrets.sh`).
+- **Startup order.** The secret files exist before Docker starts the stack (they are on `/etc`, not on a mount that comes later). On a host with an encrypted secrets volume, OpenBao starts only after that volume is unlocked
+  (`docs/runbooks/openbao-boot.md`, `bam-vault.service`) and the stack requires it.
+- **What belongs where.** These files are the *bootstrap* secrets a service needs to start (database passwords, signing keys). Per-project connection secrets are delivered at runtime from OpenBao (ADR 0030, ADR 0051), not from files.
