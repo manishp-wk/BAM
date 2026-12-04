@@ -77,3 +77,7 @@ Then wipe the drill VM (`docker compose down -v` there), since it holds a full c
 - **RPO:** look at the backups (backups runbook, "When a backup failed").
 - **Hash mismatch:** the stored object differs from what was frozen. Escalate as a data-integrity incident. Check the original on prod with the same verifier before anything else.
 - **RTO:** time each step from the log and fix the slowest one.
+
+## Rehearsal VM tooling and drill history (infrastructure closeout)
+
+`ops/hosted/rehearsal-vm.sh` (infra branch) creates the isolated KVM VM, verifies it cannot reach the live endpoints, pushes a release by digest, provisions secrets (`root:sbam-secrets 0440`) and env, seeds a known internal CA for the edge proxy (so the HTTPS smoke verifies the chain), runs this drill and destroys everything. Smoke target: `https://<portal>/api/health` (the portal root redirects to the login and is not a 2xx). Four runs on 2026-12-04: three explicit FAIL reports (harness defects, kept), then PASS with RTO 243 s; frozen verification was WAIVED because the baseline holds no artifacts (see `frozen-artifact-restore-test.md`). Evidence: `docs/evidence/closeout-2026-12-04/`.

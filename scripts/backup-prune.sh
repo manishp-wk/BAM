@@ -4,7 +4,8 @@
 #
 #   scripts/backup-prune.sh sbam-dev sbam-staging sbam-prod
 #
-# Keeps every set of the last 30 days and always the newest one (`--keep-last 1`), so a VM whose
+# Keeps every set of the last 30 days, always the newest one (`--keep-last 1`), and every snapshot tagged `keep` (a pinned
+# baseline, e.g. before a schema rework: `restic tag --add keep <id>` run HERE, on the backup host), so a VM whose
 # backups have been failing for weeks still has its last good set: backup.sh uploads complete,
 # verified sets only, so the newest snapshot is always a good one (E16.5-T06). Grouped by host (one
 # per environment, RESTIC_HOST in backup.sh): each set has its own path, and restic's default
@@ -24,6 +25,6 @@ for repo in "$@"; do
   echo "prune: $repo"
   docker run --rm --network none -v "$data/$repo:/repo" -v "$keys/$repo.password:/run/key:ro" \
     -e RESTIC_REPOSITORY=/repo -e RESTIC_PASSWORD_FILE=/run/key "$RESTIC_IMAGE" \
-    forget --group-by host --keep-within 30d --keep-last 1 --prune || rc=1
+    forget --group-by host --keep-within 30d --keep-last 1 --keep-tag keep --prune || rc=1
 done
 exit "$rc"

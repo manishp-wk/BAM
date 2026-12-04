@@ -646,6 +646,10 @@ services:
       SANDBOX_EGRESS_TOKEN: ${SANDBOX_EGRESS_TOKEN:-}
       MOCK_API_URL: ${MOCK_API_URL:-}
       MOCK_API_IP: ${MOCK_API_IP:-}
+      # A developer's local BAM on the shared host: where this worker controls the mock API (the gateway's /mock) and the
+      # developer's own template channel. Both empty = the hosted behaviour. docs/runbooks/local-bam-on-shared-cubesandbox.md
+      MOCK_API_CONTROL_URL: ${MOCK_API_CONTROL_URL:-}
+      SANDBOX_TEMPLATE_CHANNEL: ${SANDBOX_TEMPLATE_CHANNEL:-}
       MOCK_CONTROL_TOKEN: ${MOCK_CONTROL_TOKEN:?is required - set it in compose/.env (copy compose/.env.example)}
       # Test generation and the sandbox run read the code bundle and store the suite, report and logs (#700).
       STORAGE_ROOT: /data/storage

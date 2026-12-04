@@ -166,7 +166,9 @@ def test_e16_5_t06_prune_keeps_thirty_days_and_always_the_newest_set(vm: Vm) -> 
     assert len(forgets) == 2
     for call in forgets:
         # per environment (host), not per path: every set has its own path
-        assert "forget --group-by host --keep-within 30d --keep-last 1 --prune" in call
+        assert (
+            "forget --group-by host --keep-within 30d --keep-last 1 --keep-tag keep --prune" in call
+        )
     assert vm.run(PRUNE, "../etc").returncode == 1  # repo names are plain names
 
 

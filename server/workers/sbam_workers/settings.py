@@ -127,6 +127,10 @@ class WorkerSettings(BaseSettings):
     cube_proxy_node_ip: str | None = None  # CubeProxy (data plane: exec, files)
     cube_proxy_port_http: int = Field(default=80, ge=1, le=65535)
     cube_sandbox_domain: str = Field(default="cube.app", min_length=1)
+    # A template channel (1-12 lowercase letters/digits): the alias becomes
+    # sbam-rt-<channel>-<hex>, so a build of the same runtime digest with other harness or
+    # worker code (a developer's branch) never takes hosted BAM's alias.
+    sandbox_template_channel: str | None = None
     # JSONL of `EgressEvent`s written by the host collector (compose/sandbox-host), one per attempt
     sandbox_egress_log_path: str | None = None
     # Or, when the collector runs on another host (CubeSandbox in a laptop VM, say): its read-only
@@ -138,6 +142,11 @@ class WorkerSettings(BaseSettings):
     # The mock API (E13.5): tools under test reach it by name; the worker controls it by token.
     mock_api_url: str | None = None
     mock_api_ip: str | None = None  # the address the sandbox may reach (a dedicated one)
+    # Where the worker CONTROLS the mock API when that differs from where the sandbox reaches it:
+    # a developer's local BAM controls the shared mock API through the sandbox gateway
+    # (http://<gateway>:23000/mock, own gateway token as MOCK_CONTROL_TOKEN). Unset: MOCK_API_URL
+    # serves both, as in the hosted stack.
+    mock_api_control_url: str | None = None
     mock_control_token: SecretStr | None = None
     # A VM older than its own timeout plus this is an orphan, and the reaper destroys it
     sandbox_reaper_grace_seconds: int = Field(default=300, ge=60)
@@ -173,6 +182,7 @@ class WorkerSettings(BaseSettings):
         "cube_api_url",
         "cube_api_key",
         "cube_proxy_node_ip",
+        "sandbox_template_channel",
         "sandbox_egress_log_path",
         "sandbox_egress_url",
         "sandbox_egress_token",

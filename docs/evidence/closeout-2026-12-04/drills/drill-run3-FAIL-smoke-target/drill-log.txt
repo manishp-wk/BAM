@@ -1,0 +1,325 @@
+restoring snapshot 1132afd5 of [/data/20261203T215302Z] at 2026-12-03 21:53:07.559180201 +0000 UTC by root@sbam-dev to /restore
+Summary: Restored 10 files/dirs (19.508 MiB) in 0:00
+drill: set 20261203T215302Z restored and verified against its manifest (ended 2026-12-03T21:53:07Z)
+ Volume sbam_pgdata Creating 
+ Volume sbam_pgdata Created 
+ Container sbam-postgres-1 Creating 
+ Container sbam-postgres-1 Created 
+ Container sbam-postgres-1 Starting 
+ Container sbam-postgres-1 Started 
+ Container sbam-postgres-1 Healthy 
+time="2026-12-04T00:47:19Z" level=warning msg="volume \"sbam_caddy_data\" already exists but was not created by Docker Compose. Use `external: true` to use an existing volume"
+ Container sbam-postgres-1 Running 
+ Container sbam-db-roles-1 Creating 
+ Volume sbam_promptfoo-jobs Creating 
+ Container sbam-sbam-llm-mock-1 Creating 
+ Volume sbam_toolchain-jobs Creating 
+ Volume sbam_storage Creating 
+ Volume sbam_caddy_config Creating 
+ Volume sbam_cognee_data Creating 
+ Container sbam-sbam-mock-api-1 Creating 
+ Container sbam-keycloak-1 Creating 
+ Volume sbam_clamav_db Creating 
+ Container sbam-schema-check-1 Creating 
+ Container sbam-temporal-schema-1 Creating 
+ Volume sbam_storage Created 
+ Container sbam-storage-init-1 Creating 
+ Volume sbam_cognee_data Created 
+ Volume sbam_caddy_config Created 
+ Volume sbam_promptfoo-jobs Created 
+ Container sbam-promptfoo-init-1 Creating 
+ Volume sbam_clamav_db Created 
+ Container sbam-clamav-1 Creating 
+ Volume sbam_toolchain-jobs Created 
+ Container sbam-toolchain-init-1 Creating 
+ Container sbam-schema-check-1 Created 
+ Container sbam-sbam-mock-api-1 Created 
+ Container sbam-keycloak-1 Created 
+ Container sbam-temporal-schema-1 Created 
+ Container sbam-temporal-1 Creating 
+ Container sbam-storage-init-1 Created 
+ Container sbam-sbam-llm-mock-1 Created 
+ Container sbam-bifrost-1 Creating 
+ Container sbam-db-roles-1 Created 
+ Container sbam-api-migrate-1 Creating 
+ Container sbam-promptfoo-init-1 Created 
+ Container sbam-toolchain-init-1 Created 
+ Container sbam-toolchain-1 Creating 
+ Container sbam-clamav-1 Created 
+ Container sbam-temporal-1 Created 
+ Container sbam-api-migrate-1 Created 
+ Container sbam-temporal-ui-1 Creating 
+ Container sbam-temporal-namespace-1 Creating 
+ Container sbam-bifrost-1 Created 
+ Container sbam-promptfoo-1 Creating 
+ Container sbam-toolchain-1 Created 
+ Container sbam-temporal-ui-1 Created 
+ Container sbam-temporal-namespace-1 Created 
+ Container sbam-sbam-api-1 Creating 
+ Container sbam-worker-ingest-1 Creating 
+ Container sbam-worker-build-1 Creating 
+ Container sbam-worker-llm-1 Creating 
+ Container sbam-worker-certify-1 Creating 
+ Container sbam-worker-knowledge-1 Creating 
+ Container sbam-promptfoo-1 Created 
+ Container sbam-worker-test-1 Creating 
+ Container sbam-worker-ingest-1 Created 
+ Container sbam-worker-llm-1 Created 
+ Container sbam-worker-knowledge-1 Created 
+ Container sbam-worker-build-1 Created 
+ Container sbam-sbam-api-1 Created 
+ Container sbam-tusd-1 Creating 
+ Container sbam-sbam-web-1 Creating 
+ Container sbam-worker-certify-1 Created 
+ Container sbam-worker-test-1 Created 
+ Container sbam-tusd-1 Created 
+ Container sbam-sbam-web-1 Created 
+ Container sbam-proxy-1 Creating 
+ Container sbam-proxy-1 Created 
+deploy: release drill-20261203T215302Z to dev (previous: none)
+ Image localhost:5000/rel/mock-api@sha256:9a30cea50df93b4716c2273545b251054f54ca152977dbf4e5ac8651d1f2c9da Pulled 
+ Image localhost:5000/rel/worker-lean@sha256:868456d92182b69b2443c5e11f3ab7afd3a9bab5187bd05f2a26b8ccec517e9b Pulled 
+ Image localhost:5000/rel/toolchain@sha256:a5579d3d7c13d8d61cc13d517080059e63dd389e9286b298fc96add61855cc84 Pulled 
+ Image localhost:5000/rel/promptfoo@sha256:6144cafc323b4dc77c70933dbb6f44097f54be8054e48830708bfdbc33c8f4fd Pulled 
+ Image localhost:5000/rel/proxy@sha256:208335c24c19e6b8c72ebf52a83641f7d8f0d90a10c5738f0fec3060372cf6e7 Pulled 
+ Image localhost:5000/rel/web@sha256:127f108b0803b25f5f5f664e6a6ef3f261e1e1851524989b0f7f916b5589f570 Pulled 
+ Image localhost:5000/rel/llm-mock@sha256:b07419e4ff0833b1c733ef7f7ffa2f23f445b128568f215b49fa15a3588aa8b3 Pulled 
+ Image localhost:5000/rel/worker@sha256:f8ccc02e089f8e642c1defe57a057362b0399ea6b98df94bbb3c4b1d439a69ce Pulled 
+ Image localhost:5000/rel/api@sha256:3314cef8ae0dd3b1af212cc2406023400a77eed2a03886281334709b047960cb Pulled 
+ Image quay.io/keycloak/keycloak:26.8.0@sha256:b0f60d489d51c5d113390bdf5461d4c06e6051be026c05549f2e1e10ec352bcc Pulled 
+ Image temporalio/ui:2.55.0@sha256:3899d5cf749b5555c9f798d46f2423b1d6190ea391ca713db5d1bba961759e58 Pulled 
+ Image busybox:1.37.0@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e Pulled 
+ Image maximhq/bifrost:v2.2.6@sha256:d0b4708ace1aa175766f94afa715fd9bba3a1b56c1dc2afff15a21edf3ae4e2a Pulled 
+ Image postgres:16.15-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea Pulled 
+ Image temporalio/server:1.31.3@sha256:b4a78d2186e558aa3502be08d576086c3a82fccdf6184cb4c819eb27bea7bd63 Pulled 
+ Image temporalio/admin-tools:1.31.3@sha256:76a70ead160808b54acdbc98944dfc07990d9637dda999118a2d9ee1f58b9bc9 Pulled 
+ Image clamav/clamav:1.5.4@sha256:ebec5bc138401b36ae987caa1a3fa3c3b2a21ed3d51f0bfa5852825e663e67b0 Pulled 
+ Image tusproject/tusd:v2.10.1@sha256:7b1c552a8b42f4b36cb01f2a3bd49f82ab078b2eefd191459e716141dd50376c Pulled 
+ Container sbam-api-migrate-run-c799adefa71c Creating 
+ Container sbam-api-migrate-run-c799adefa71c Created 
+{"ts": "2026-12-04T00:47:41.855+00:00", "level": "INFO", "logger": "alembic.runtime.migration", "msg": "Context impl PostgresqlImpl.", "correlation_id": null, "tenant_id": null, "project_id": null}
+{"ts": "2026-12-04T00:47:41.855+00:00", "level": "INFO", "logger": "alembic.runtime.migration", "msg": "Will assume transactional DDL.", "correlation_id": null, "tenant_id": null, "project_id": null}
+{"ts": "2026-12-04T00:47:41.883+00:00", "level": "INFO", "logger": "alembic.runtime.migration", "msg": "Running upgrade 0078_tenant_licenses -> 0079_account_provisioning, Bound approval and durable identity provisioning (#1339).", "correlation_id": null, "tenant_id": null, "project_id": null}
+{"ts": "2026-12-04T00:47:42.117+00:00", "level": "INFO", "logger": "alembic.runtime.migration", "msg": "Running upgrade 0079_account_provisioning -> 0080_provisioning_checkpoint, Retain the provider checkpoint independently of terminal failure (#1339).", "correlation_id": null, "tenant_id": null, "project_id": null}
+{"ts": "2026-12-04T00:47:42.125+00:00", "level": "INFO", "logger": "alembic.runtime.migration", "msg": "Running upgrade 0080_provisioning_checkpoint -> 0081_rule_settings, rule_settings: the tenant's Rules workspace documents (#1353)", "correlation_id": null, "tenant_id": null, "project_id": null}
+{"ts": "2026-12-04T00:47:42.228+00:00", "level": "INFO", "logger": "alembic.runtime.migration", "msg": "Running upgrade 0081_rule_settings -> 0082_invitation_subject_lookup, Index the operation-bound login gate (#1386)", "correlation_id": null, "tenant_id": null, "project_id": null}
+time="2026-12-04T00:47:43Z" level=warning msg="volume \"sbam_caddy_data\" already exists but was not created by Docker Compose. Use `external: true` to use an existing volume"
+ Container sbam-postgres-1 Recreate 
+ Container sbam-sbam-llm-mock-1 Recreate 
+ Container sbam-sbam-llm-mock-1 Recreated 
+ Container sbam-bifrost-1 Recreate 
+ Container sbam-bifrost-1 Recreated 
+ Container sbam-postgres-1 Recreated 
+ Container sbam-keycloak-1 Recreate 
+ Container sbam-db-roles-1 Recreate 
+ Container sbam-temporal-schema-1 Recreate 
+ Container sbam-temporal-schema-1 Recreated 
+ Container sbam-temporal-1 Recreate 
+ Container sbam-db-roles-1 Recreated 
+ Container sbam-api-migrate-1 Recreate 
+ Container sbam-keycloak-1 Recreated 
+ Container sbam-temporal-1 Recreated 
+ Container sbam-api-migrate-1 Recreated 
+ Container sbam-worker-build-1 Recreate 
+ Container sbam-worker-llm-1 Recreate 
+ Container sbam-worker-test-1 Recreate 
+ Container sbam-sbam-api-1 Recreate 
+ Container sbam-worker-certify-1 Recreate 
+ Container sbam-worker-knowledge-1 Recreate 
+ Container sbam-worker-ingest-1 Recreate 
+ Container sbam-worker-llm-1 Recreated 
+ Container sbam-worker-test-1 Recreated 
+ Container sbam-worker-knowledge-1 Recreated 
+ Container sbam-worker-build-1 Recreated 
+ Container sbam-sbam-api-1 Recreated 
+ Container sbam-tusd-1 Recreate 
+ Container sbam-sbam-web-1 Recreate 
+ Container sbam-worker-certify-1 Recreated 
+ Container sbam-worker-ingest-1 Recreated 
+ Container sbam-sbam-web-1 Recreated 
+ Container sbam-tusd-1 Recreated 
+ Container sbam-proxy-1 Recreate 
+ Container sbam-proxy-1 Recreated 
+ Container sbam-clamav-1 Starting 
+ Container sbam-promptfoo-init-1 Starting 
+ Container sbam-toolchain-init-1 Starting 
+ Container sbam-sbam-mock-api-1 Starting 
+ Container sbam-sbam-llm-mock-1 Starting 
+ Container sbam-schema-check-1 Starting 
+ Container sbam-storage-init-1 Starting 
+ Container sbam-postgres-1 Starting 
+ Container sbam-clamav-1 Started 
+ Container sbam-promptfoo-init-1 Started 
+ Container sbam-promptfoo-init-1 Exited 
+ Container sbam-toolchain-init-1 Started 
+ Container sbam-toolchain-init-1 Exited 
+ Container sbam-toolchain-1 Starting 
+ Container sbam-sbam-mock-api-1 Started 
+ Container sbam-sbam-llm-mock-1 Started 
+ Container sbam-schema-check-1 Started 
+ Container sbam-storage-init-1 Started 
+ Container sbam-postgres-1 Started 
+ Container sbam-storage-init-1 Exited 
+ Container sbam-toolchain-1 Started 
+ Container sbam-schema-check-1 Healthy 
+ Container sbam-postgres-1 Healthy 
+ Container sbam-db-roles-1 Starting 
+ Container sbam-temporal-schema-1 Starting 
+ Container sbam-keycloak-1 Starting 
+ Container sbam-db-roles-1 Started 
+ Container sbam-temporal-schema-1 Started 
+ Container sbam-db-roles-1 Exited 
+ Container sbam-api-migrate-1 Starting 
+ Container sbam-temporal-schema-1 Exited 
+ Container sbam-temporal-1 Starting 
+ Container sbam-keycloak-1 Started 
+ Container sbam-api-migrate-1 Started 
+ Container sbam-temporal-1 Started 
+ Container sbam-toolchain-1 Healthy 
+ Container sbam-api-migrate-1 Exited 
+ Container sbam-sbam-llm-mock-1 Healthy 
+ Container sbam-bifrost-1 Starting 
+ Container sbam-bifrost-1 Started 
+ Container sbam-temporal-1 Healthy 
+ Container sbam-temporal-namespace-1 Starting 
+ Container sbam-temporal-ui-1 Starting 
+ Container sbam-temporal-namespace-1 Started 
+ Container sbam-temporal-ui-1 Started 
+ Container sbam-temporal-namespace-1 Exited 
+ Container sbam-clamav-1 Healthy 
+ Container sbam-bifrost-1 Error dependency bifrost failed to start
+ Container sbam-worker-test-1 not started: condition "service_healthy" of service "bifrost" not met 
+ Container sbam-worker-llm-1 not started: condition "service_healthy" of service "bifrost" not met 
+ Container sbam-worker-knowledge-1 not started: condition "service_healthy" of service "bifrost" not met 
+ Container sbam-proxy-1 not started: condition "service_healthy" of service "keycloak" not reached: interrupted by the unmet condition "service_healthy" of service "bifrost" 
+ Container sbam-worker-build-1 not started: condition "service_healthy" of service "bifrost" not met 
+ Container sbam-worker-ingest-1 not started: condition "service_healthy" of service "bifrost" not met 
+ Container sbam-promptfoo-1 not started: condition "service_healthy" of service "bifrost" not met 
+ Container sbam-tusd-1 not started: condition "service_healthy" of service "sbam-api" not reached: interrupted by the unmet condition "service_healthy" of service "bifrost" 
+ Container sbam-sbam-web-1 not started: condition "service_healthy" of service "keycloak" not reached: interrupted by the unmet condition "service_healthy" of service "bifrost" 
+ Container sbam-keycloak-1 Skipped: condition "service_healthy" of service "keycloak" not reached: interrupted by the unmet condition "service_healthy" of service "bifrost" 
+ Container sbam-worker-certify-1 not started: condition "service_healthy" of service "bifrost" not met 
+ Container sbam-sbam-api-1 not started: condition "service_healthy" of service "keycloak" not reached: interrupted by the unmet condition "service_healthy" of service "bifrost" 
+dependency failed to start: container sbam-bifrost-1 is unhealthy
+deploy: release drill-20261203T215302Z failed its health checks and there is no previous release
+deploy: release drill-20261203T215302Z to dev (previous: none)
+ Image localhost:5000/rel/toolchain@sha256:a5579d3d7c13d8d61cc13d517080059e63dd389e9286b298fc96add61855cc84 Pulled 
+ Image localhost:5000/rel/promptfoo@sha256:6144cafc323b4dc77c70933dbb6f44097f54be8054e48830708bfdbc33c8f4fd Pulled 
+ Image localhost:5000/rel/worker-lean@sha256:868456d92182b69b2443c5e11f3ab7afd3a9bab5187bd05f2a26b8ccec517e9b Pulled 
+ Image localhost:5000/rel/llm-mock@sha256:b07419e4ff0833b1c733ef7f7ffa2f23f445b128568f215b49fa15a3588aa8b3 Pulled 
+ Image localhost:5000/rel/proxy@sha256:208335c24c19e6b8c72ebf52a83641f7d8f0d90a10c5738f0fec3060372cf6e7 Pulled 
+ Image localhost:5000/rel/worker@sha256:f8ccc02e089f8e642c1defe57a057362b0399ea6b98df94bbb3c4b1d439a69ce Pulled 
+ Image localhost:5000/rel/web@sha256:127f108b0803b25f5f5f664e6a6ef3f261e1e1851524989b0f7f916b5589f570 Pulled 
+ Image localhost:5000/rel/mock-api@sha256:9a30cea50df93b4716c2273545b251054f54ca152977dbf4e5ac8651d1f2c9da Pulled 
+ Image localhost:5000/rel/api@sha256:3314cef8ae0dd3b1af212cc2406023400a77eed2a03886281334709b047960cb Pulled 
+ Image quay.io/keycloak/keycloak:26.8.0@sha256:b0f60d489d51c5d113390bdf5461d4c06e6051be026c05549f2e1e10ec352bcc Pulled 
+ Image temporalio/server:1.31.3@sha256:b4a78d2186e558aa3502be08d576086c3a82fccdf6184cb4c819eb27bea7bd63 Pulled 
+ Image postgres:16.15-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea Pulled 
+ Image tusproject/tusd:v2.10.1@sha256:7b1c552a8b42f4b36cb01f2a3bd49f82ab078b2eefd191459e716141dd50376c Pulled 
+ Image temporalio/admin-tools:1.31.3@sha256:76a70ead160808b54acdbc98944dfc07990d9637dda999118a2d9ee1f58b9bc9 Pulled 
+ Image temporalio/ui:2.55.0@sha256:3899d5cf749b5555c9f798d46f2423b1d6190ea391ca713db5d1bba961759e58 Pulled 
+ Image busybox:1.37.0@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e Pulled 
+ Image clamav/clamav:1.5.4@sha256:ebec5bc138401b36ae987caa1a3fa3c3b2a21ed3d51f0bfa5852825e663e67b0 Pulled 
+ Image maximhq/bifrost:v2.2.6@sha256:d0b4708ace1aa175766f94afa715fd9bba3a1b56c1dc2afff15a21edf3ae4e2a Pulled 
+ Container sbam-api-migrate-run-f419c224522c Creating 
+ Container sbam-api-migrate-run-f419c224522c Created 
+{"ts": "2026-12-04T00:49:33.070+00:00", "level": "INFO", "logger": "alembic.runtime.migration", "msg": "Context impl PostgresqlImpl.", "correlation_id": null, "tenant_id": null, "project_id": null}
+{"ts": "2026-12-04T00:49:33.070+00:00", "level": "INFO", "logger": "alembic.runtime.migration", "msg": "Will assume transactional DDL.", "correlation_id": null, "tenant_id": null, "project_id": null}
+time="2026-12-04T00:49:33Z" level=warning msg="volume \"sbam_caddy_data\" already exists but was not created by Docker Compose. Use `external: true` to use an existing volume"
+ Container sbam-toolchain-1 Running 
+ Container sbam-clamav-1 Running 
+ Container sbam-schema-check-1 Running 
+ Container sbam-keycloak-1 Running 
+ Container sbam-postgres-1 Running 
+ Container sbam-sbam-mock-api-1 Running 
+ Container sbam-sbam-llm-mock-1 Running 
+ Container sbam-temporal-ui-1 Running 
+ Container sbam-temporal-1 Running 
+ Container sbam-bifrost-1 Running 
+ Container sbam-promptfoo-init-1 Starting 
+ Container sbam-toolchain-init-1 Starting 
+ Container sbam-storage-init-1 Starting 
+ Container sbam-schema-check-1 Healthy 
+ Container sbam-clamav-1 Healthy 
+ Container sbam-sbam-llm-mock-1 Healthy 
+ Container sbam-postgres-1 Healthy 
+ Container sbam-db-roles-1 Starting 
+ Container sbam-temporal-schema-1 Starting 
+ Container sbam-bifrost-1 Healthy 
+ Container sbam-keycloak-1 Healthy 
+ Container sbam-promptfoo-init-1 Started 
+ Container sbam-promptfoo-init-1 Exited 
+ Container sbam-promptfoo-1 Starting 
+ Container sbam-toolchain-init-1 Started 
+ Container sbam-toolchain-init-1 Exited 
+ Container sbam-toolchain-1 Healthy 
+ Container sbam-storage-init-1 Started 
+ Container sbam-db-roles-1 Started 
+ Container sbam-temporal-schema-1 Started 
+ Container sbam-storage-init-1 Exited 
+ Container sbam-promptfoo-1 Started 
+ Container sbam-db-roles-1 Exited 
+ Container sbam-api-migrate-1 Starting 
+ Container sbam-temporal-schema-1 Exited 
+ Container sbam-temporal-1 Healthy 
+ Container sbam-temporal-namespace-1 Starting 
+ Container sbam-api-migrate-1 Started 
+ Container sbam-temporal-namespace-1 Started 
+ Container sbam-temporal-namespace-1 Exited 
+ Container sbam-api-migrate-1 Exited 
+ Container sbam-worker-ingest-1 Starting 
+ Container sbam-worker-knowledge-1 Starting 
+ Container sbam-worker-build-1 Starting 
+ Container sbam-sbam-api-1 Starting 
+ Container sbam-worker-llm-1 Starting 
+ Container sbam-worker-certify-1 Starting 
+ Container sbam-worker-ingest-1 Started 
+ Container sbam-worker-knowledge-1 Started 
+ Container sbam-worker-build-1 Started 
+ Container sbam-sbam-api-1 Started 
+ Container sbam-worker-llm-1 Started 
+ Container sbam-worker-certify-1 Started 
+ Container sbam-promptfoo-1 Healthy 
+ Container sbam-worker-test-1 Starting 
+ Container sbam-worker-test-1 Started 
+ Container sbam-sbam-api-1 Healthy 
+ Container sbam-tusd-1 Starting 
+ Container sbam-sbam-web-1 Starting 
+ Container sbam-tusd-1 Started 
+ Container sbam-sbam-web-1 Started 
+ Container sbam-tusd-1 Healthy 
+ Container sbam-sbam-web-1 Healthy 
+ Container sbam-proxy-1 Starting 
+ Container sbam-proxy-1 Started 
+ Container sbam-storage-init-1 Exited 
+ Container sbam-temporal-schema-1 Exited 
+ Container sbam-toolchain-init-1 Exited 
+ Container sbam-temporal-namespace-1 Exited 
+ Container sbam-promptfoo-init-1 Exited 
+ Container sbam-api-migrate-1 Exited 
+ Container sbam-db-roles-1 Exited 
+ Container sbam-schema-check-1 Healthy 
+ Container sbam-bifrost-1 Healthy 
+ Container sbam-toolchain-1 Healthy 
+ Container sbam-tusd-1 Healthy 
+ Container sbam-sbam-web-1 Healthy 
+ Container sbam-postgres-1 Healthy 
+ Container sbam-temporal-ui-1 Healthy 
+ Container sbam-keycloak-1 Healthy 
+ Container sbam-sbam-mock-api-1 Healthy 
+ Container sbam-promptfoo-1 Healthy 
+ Container sbam-clamav-1 Healthy 
+ Container sbam-worker-build-1 Healthy 
+ Container sbam-sbam-api-1 Healthy 
+ Container sbam-worker-knowledge-1 Healthy 
+ Container sbam-temporal-1 Healthy 
+ Container sbam-worker-llm-1 Healthy 
+ Container sbam-sbam-llm-mock-1 Healthy 
+ Container sbam-worker-test-1 Healthy 
+ Container sbam-worker-certify-1 Healthy 
+ Container sbam-worker-ingest-1 Healthy 
+ Container sbam-proxy-1 Healthy 
+deploy: release drill-20261203T215302Z is live on dev
+drill: smoke https://portal.rehearsal.test/: 307
+{"result": "FAIL", "set": "20261203T215302Z", "set_end": "2026-12-03T21:53:07Z", "started": "2026-12-04T00:47:05Z", "smoke_green": "2026-12-04T00:51:22Z", "rpo_seconds": 10438, "rto_seconds": 257, "rpo_ok": true, "rto_ok": true, "smoke_ok": false, "restore_seconds": 31, "deploy_to_green_seconds": 226, "frozen_checked": 0, "frozen_empty_waived": true, "frozen": {"checked": 0, "matched": 0, "mismatc
+drill: FAIL: RPO 173 min (max 24 h), RTO 4 min (max 8 h), report /var/lib/sbam-drill/drill-20261204T005122Z.json
