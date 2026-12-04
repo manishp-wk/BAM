@@ -1,0 +1,13 @@
+2026-12-04T01:02:36Z
+PASS  units active: guest, gateway, evidence
+PASS  timers active: host, reconcile, canary
+PASS  no failed cubesandbox unit
+PASS  host preflight (hardware and tools)
+PASS  host status: guest, ssh, CubeAPI, template READY and current
+PASS  release manifest is consistent (workers, harness, template)
+PASS  gateway answers and refuses an unauthenticated call (401)
+PASS  evidence service healthy (capture up, output understood)
+PASS  canary: probe -> BLOCK/ALLOW evidence, clean -> empty 200, nothing left alive
+PASS  developer path: smoke test with a developer token
+
+acceptance: 10/10 passed

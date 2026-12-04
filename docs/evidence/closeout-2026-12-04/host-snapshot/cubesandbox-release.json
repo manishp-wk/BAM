@@ -1,0 +1,21 @@
+{
+  "bam_commit": "f522a9e1806623104741cc49a4636f24089cf712",
+  "evidence_api": "egress-evidence/1",
+  "gateway_api": "cube-gateway/1",
+  "min_cubesandbox": "0.8.0",
+  "programs": {
+    "canary.py": "9b9f5269c324b5c5bf01b26cdc4ca76a5720c244a86e435bffa522078e0e9850",
+    "cube_gateway.py": "d19d7f19e27bede25903feb0263b89fb979793c90d6b4459042d68dc3f4d0ad4",
+    "cube_keys.py": "527b4b70852501af7b6abe8a8c1f1919e269e0a970b1f3a77375b4df10626882",
+    "dev_smoke.py": "0040768f98cd7f996886c233a10fab4b012430c7ab8b1a7010f56919b8e1e061",
+    "egress_service.py": "456849c48d8f579d1b7bd0e20674cc347201a273ab892c01698ff40e8425bd9a",
+    "loadtest.py": "f3e0631655e5fa3d3b5ac3660411034375eecb06386c6df3b81ac8a52ad230ae",
+    "security_check.py": "40a813872f5c87ca0a3ef0ba788752bc4a9d504f3205577d178011db6cc981bf"
+  },
+  "registered_template_alias": "sbam-rt-8e5ec403a2280c13dfc59616775b96b60673bb0c317f5556802e1c22",
+  "registered_template_hash": "sha256:ce58ffe2febc8bb739b949379106d96df9afa6c07586daf611a31e51ffe86286",
+  "schema": 1,
+  "template_build_hash": "sha256:ce58ffe2febc8bb739b949379106d96df9afa6c07586daf611a31e51ffe86286",
+  "template_status": "current",
+  "worker_template_build_hash": "sha256:ce58ffe2febc8bb739b949379106d96df9afa6c07586daf611a31e51ffe86286"
+}

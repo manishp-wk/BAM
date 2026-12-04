@@ -1,0 +1,1 @@
+{"result": "FAIL", "phase": "deploy", "reason": "the restored stack did not become healthy", "started": "2026-12-04T00:42:33Z", "failed_at": "2026-12-04T00:46:51Z", "set": "20261203T215302Z"}

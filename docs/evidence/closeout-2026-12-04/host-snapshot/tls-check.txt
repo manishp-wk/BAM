@@ -1,0 +1,6 @@
+subject=CN=cubesandbox-gateway
+Verification: OK
+Protocol: TLSv1.3
+Verify return code: 0 (ok)
+unauth https control plane: 401
+wrong CA (system trust): plaintext port 23000 still answers: 401
