@@ -59,6 +59,7 @@ ADRs record decisions that change how SBAM is built. Issue **E0.1** seeds this f
 | [0052](0052-shared-cubesandbox-host-and-gateway.md) | One shared CubeSandbox KVM host behind an access gateway: loopback-only upstream, hashed-token auth, ledger-based ownership (404), atomic quotas, template rollback, systemd recovery; certifying mode stays off until real egress evidence exists | Accepted | refines ADR 0023 |
 | [0053](0053-cubesandbox-testing-server-evaluation.md) | Measured evaluation for the shared testing server: egress evidence service, gateway hardening, capacity, nested KVM vs bare metal, tailnet vs WireGuard, template channels, shared-infra review | Accepted | refines ADR 0052 |
 | [0054](0054-portability-and-relocation.md) | Portability and relocation: reuse the E16 release system, install-from-commit with a release manifest, names not addresses, hardware preflight, backup gap, vault stays manual | Accepted | refines ADR 0052/0053 |
+| [0056](0056-local-bam-on-shared-cubesandbox.md) | Local BAM uses the shared CubeSandbox gateway for owner-scoped evidence, mock control and template channels; laptop UI acceptance remains pending | Accepted | refines ADR 0052/0053 |
 
 Every C-01…C-55 is owned by exactly one ADR (a row in its Decision table, copied verbatim from PLAN §3). Each open item carries its PLAN §30 default, marked *default, pending owner answer* until the owner decides. Check with `python docs/adr/check_coverage.py`; a unit test runs it in CI.
 

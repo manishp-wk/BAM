@@ -1,6 +1,8 @@
 # ADR 0056: A developer's local BAM runs its sandbox tests on the shared CubeSandbox host
 
-Status: implemented 2026-12-04 (gateway, worker setting, Compose overlay, tests); the laptop UI end-to-end run is **not yet done** (see "Acceptance"). Runbook: [local-bam-on-shared-cubesandbox.md](../runbooks/local-bam-on-shared-cubesandbox.md).
+- Status: Accepted
+- Date: 2026-12-04
+- Implementation: Gateway, worker setting, Compose overlay and tests implemented; the laptop UI end-to-end run is **not yet done** (see "Acceptance"). Runbook: [local-bam-on-shared-cubesandbox.md](../runbooks/local-bam-on-shared-cubesandbox.md).
 
 ## The requirement (unchanged since ADR 0052)
 
