@@ -120,7 +120,19 @@ nodes, and the one-click bare-metal installer wants an XFS volume at `/data/cube
   | first touch of 400 MB of memory | 0.04 | 2.23 | **52** |
   | VM create + first exec | | 0.19 s | |
 
-  Typical BAM sandbox jobs (tool code, a small embedded database, a few subprocesses) cost 1.1–1.3x; file-heavy jobs up to 1.9x; **allocation-heavy jobs are the outlier**: first touch of fresh memory in a microVM restored from a snapshot costs about 5.5 ms/MB (copy-on-write page faults through two virtualisation layers). I could not separate nesting from the snapshot mechanism without bare metal, so the 52x is attributed to "snapshot restore plus nesting", not to nesting alone. It matters only for tests that allocate hundreds of MB; the 1 GiB VM cap bounds the worst case at a few seconds.
+  Typical BAM sandbox jobs (tool code, a small embedded database, a few subprocesses) cost 1.1–1.3×; file-heavy jobs up to 1.9×.
+  **The 52× memory figure was investigated (`ops/cubesandbox/memprobe.py`, 2026-12-04) and is not a nesting cost of compute:** it is the one-off warm-up of a freshly restored VM's guest RAM.
+  Allocating-and-zeroing N MB (Python `bytearray`, the cost sits in the allocation; the later touch loops are 2–8 ms for any size):
+
+  | size | microVM, first run in a new VM | microVM, second run in the same VM | native container |
+  |---|---|---|---|
+  | 50 MB | 0.146 s | 0.017 s | 0.005 s |
+  | 100 MB | 0.291 s | 0.035 s | 0.009 s |
+  | 200 MB | 0.594 s | 0.074 s | 0.018 s |
+  | 400 MB | 1.222 s | 0.152 s | 0.036 s |
+  | 700 MB | 1.853 s | 0.245 s | 0.064 s |
+
+  First run ≈ 3 ms/MB (the host faults in backing pages for guest memory restored copy-on-write from the snapshot, through two EPT layers); once those guest pages are backed, a second process in the **same VM** allocates at ≈ 0.4 ms/MB, 4× native; the guest kernel reuses its already-backed pages (a 200 MB allocation again in the same run costs 0.07–0.08 s). So: absolute cost 0.3 s for a 100 MB working set, 1.2 s for 400 MB, paid once per VM, bounded by the 1 GiB cap; transparent huge pages are `madvise` in the guest (not tried: not needed). It is not an operational blocker for testing; the earlier "52×" compared a cold VM with a warm host process and measured allocation, not touching. Not measured: the same warm-up on bare metal (needs a second host).
 
 **Decision.** Stay on the nested guest for testing and do not repartition, add XFS or move to bare metal. If more capacity is
 needed, raise the guest (`CUBE_VM_CPUS`, `CUBE_VM_MEMORY_MB`); the host has room (20 threads, 64 GB, a 4 vCPU/8 GB guest).
