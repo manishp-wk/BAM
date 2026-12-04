@@ -73,6 +73,17 @@ def main() -> None:
         gauge("sbam_backup_last_finished_timestamp_seconds", int(fin), "Unix time the last BAM backup set finished.")
     except (OSError, ValueError, KeyError, IndexError):
         gauge("sbam_backup_last_ok", 0, "1 when the last BAM backup set was OK.")
+    # the vault image backup: its own repository and timer (ADR 0054); success = the last run's Result and when it ended
+    gauge("sbam_vault_backup_last_ok", 1 if unit("sbam-vault-backup.service", "Result") == "success" and unit("sbam-vault-backup.service", "ExecMainExitTimestamp") else 0,
+          "1 when the last vault image backup run succeeded (0 also before the first run).")
+    try:
+        vt = unit("sbam-vault-backup.service", "ExecMainExitTimestamp")
+        if not vt:
+            raise ValueError("never ran")
+        gauge("sbam_vault_backup_last_run_timestamp_seconds", int(subprocess.run(["date", "-d", vt, "+%s"], capture_output=True, text=True).stdout.strip()),
+              "Unix time the last vault image backup run ended.")
+    except ValueError:
+        pass
     c, _b = get("http://127.0.0.1:8200/v1/sys/health", None)
     gauge("sbam_vault_unsealed", 1 if c == 200 else 0, "1 when OpenBao is unsealed and active (HTTP 200).")
     gauge("cubesandbox_metrics_written_timestamp_seconds", int(time.time()), "When this file was written.")
