@@ -1,0 +1,10 @@
+E13.1-T08 vm=4f77a5bc80074aa0bcdec48c3b4520c3 result={'listed': 1, 'ours': 1, 'destroyed': 1, 'failed': 0, 'unreadable': 0, 'configured': True}
+PASSED tests/integration/test_e13_1_cubesandbox_host.py::test_e13_1_t01_a_vm_is_created_reports_the_registry_digest_and_is_destroyed
+PASSED tests/integration/test_e13_1_cubesandbox_host.py::test_e13_1_t03_a_host_off_the_allowlist_is_blocked_logged_and_egress_blocked
+PASSED tests/integration/test_e13_1_cubesandbox_host.py::test_e13_1_t04_the_metadata_address_and_the_host_ip_are_blocked
+PASSED tests/integration/test_e13_1_cubesandbox_host.py::test_e13_1_t06_rebinding_to_a_private_address_is_refused
+PASSED tests/integration/test_e13_1_cubesandbox_host.py::test_e13_1_t07_another_digest_or_template_build_is_template_digest_mismatch
+PASSED tests/integration/test_e13_1_cubesandbox_host.py::test_e13_1_t08_the_reaper_destroys_an_orphan_older_than_its_ttl_plus_grace
+PASSED tests/integration/test_e13_1_cubesandbox_host.py::test_e13_1_t09_two_gib_in_a_one_gib_vm_is_oom_and_the_host_is_unaffected
+FAILED tests/integration/test_e13_1_cubesandbox_host.py::test_e13_1_t02_allow_listed_egress_to_the_mock_api_is_allowed_and_logged
+1 failed, 7 passed, 2 warnings in 17.51s
