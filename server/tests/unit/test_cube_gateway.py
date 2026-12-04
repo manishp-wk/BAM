@@ -408,7 +408,9 @@ RUN = "11111111-2222-3333-4444-555555555555"
 
 
 def _sent(stack: Stack) -> dict[str, Any]:
-    return json.loads(stack.cube.requests[-1][3])
+    payload = json.loads(stack.cube.requests[-1][3])
+    assert isinstance(payload, dict)
+    return payload
 
 
 def test_gw_developer_may_allow_out_only_to_operator_approved_destinations(
