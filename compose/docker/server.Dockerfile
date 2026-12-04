@@ -7,7 +7,7 @@
 # EXTRAS builds the lean worker for the other five queues; its knowledge preflight refuses sbam-knowledge.
 # Targets: `prod` (code baked in, non-editable) and `dev` (source bind-mounted by compose.override.yaml, reload).
 
-FROM ghcr.io/astral-sh/uv:0.12.0@sha256:606e70c71c852d03f611b1e56a195d08648507018a7057fab82c4974c4eae105 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.12@sha256:9a080616fc96583cc7014041433121eec66b0e00d255a25b4d9ba81397716fbb AS uv
 
 FROM python:3.12.15-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258 AS base
 ARG PACKAGE=sbam-api
