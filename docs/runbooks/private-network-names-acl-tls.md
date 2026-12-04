@@ -51,9 +51,33 @@ Notes: the evidence service (`23090`) and OpenBao (`8200`) are **not** on the ta
 
 ## TLS
 
-- Between a developer and the gateway the traffic is WireGuard-encrypted inside the tailnet; the SDK still prints a warning for `http://`. Inside the BAM host (worker → gateway over the bridge) it never leaves the machine.
-- Tailnet HTTPS certificates are **not enabled** (`CertDomains` empty). Enabling them is an admin-console switch (DNS → HTTPS Certificates). Then `tailscale serve --https=23443 http://127.0.0.1:23000`-style fronting (or the gateway reading a cert from `tailscale cert`) gives `https://digibullserver1.tail5c092b.ts.net`.
-- Not needed until the gateway is reachable outside the mesh, or the service moves to a cloud network that is not WireGuard-encrypted. **Owner action:** enable HTTPS certificates when wanted.
+What is possible, verified 2026-12-04:
+
+- **Control plane: yes.** The gateway has optional TLS listeners (`CUBE_GW_API_TLS_LISTEN`, `CUBE_GW_TLS_CERT`, `CUBE_GW_TLS_KEY`), live on `:23443` beside the plain `:23000`. A private CA (`secrets/tls/ca.pem`, the key stays on the server, certificate valid one year, SANs: the MagicDNS name, `cubesandbox.sbam.internal`, the tailnet address, the bridge address) signs it.
+  A developer using only the SDK and the MagicDNS name ran `dev_smoke.py` to `RESULT: OK` with `CUBE_API_URL=https://digibullserver1.tail5c092b.ts.net:23443` and **`REQUESTS_CA_BUNDLE=<ca.pem>`** (the SDK uses `requests`; `SSL_CERT_FILE` is not honoured). Without the CA the client refuses the certificate (verified). The SDK's own warning about the API key over plain HTTP disappears.
+- **Data plane: no, with this SDK.** `cubesandbox` 0.7.3 builds its data-plane URLs as `http://` (`_filesystem.py`, `_commands.py`, `_pty.py`) over an IP-override transport; there is no TLS option, so command output, files and the bearer token on those calls stay plain HTTP. They are confidential only because the transport is WireGuard (tailnet) or the host-local bridge. TLS on the control plane therefore narrows exposure but does not make the platform end-to-end TLS; an SDK change (upstream) or a TLS-terminating tunnel per developer would be needed. Do not describe this as "TLS complete".
+- **Tailnet HTTPS certificates** (publicly trusted, no CA to distribute): still not enabled (`CertDomains` empty); the owner switch is in the admin console. It would replace the private CA for the control plane only, for the same data-plane reason.
+- Hosted workers keep using the plain bridge listener (they never leave the machine).
+
+## Independent-machine checks (E13.1 T05)
+
+`ops/cubesandbox/t05_probe.sh <name>` from a laptop on the tailnet: upstream CubeSandbox ports (13000, 28080, 12088, 11443, 10022, 3000, 8089) must be unreachable, the gateway (23000, 23080, 23443) reachable, an unauthenticated call 401, and the evidence service (23090) and OpenBao (8200) not on the tailnet at all.
+From this host's own tailnet address it prints `T05: PASS`, which only proves the script; **the independent run is NOT DONE** (no second machine is available to me). Note for the ACL: the host's nginx answers on `:80` to any tailnet member today (and 22, 18080, 18443, 18091 as listed above): the ACL below is what limits it.
+
+ACL with a policy self-test (HuJSON; the `tests` block makes the admin console reject a policy that opens too much):
+
+```jsonc
+{
+  "groups": { "group:sbam-devs": ["alice@digibull.ai", "bob@digibull.ai"] },
+  "acls": [
+    { "action": "accept", "src": ["group:sbam-devs"], "dst": ["digibullserver1:23000,23080,23443"] },
+    { "action": "accept", "src": ["autogroup:admin"], "dst": ["*:*"] }   // keeps your own administrative access
+  ],
+  "tests": [
+    { "src": "alice@digibull.ai", "accept": ["digibullserver1:23443"], "deny": ["digibullserver1:22", "digibullserver1:80", "digibullserver1:8200", "digibullserver1:23090"] }
+  ]
+}
+```
 
 ## Monitoring
 

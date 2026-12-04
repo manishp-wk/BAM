@@ -62,6 +62,32 @@ Data now: ~20 MB per set (dedup keeps nightly growth small) plus an 8 GiB vault 
 (`backup.sh` already takes `BACKUP_HOST`/`BACKUP_USER`; S3 needs a small wrapper because `backup.sh` is written for rest-server), a restore proof from it, and an offline copy of the restic key.
 **Owner-side:** approve creating the OCI resource (bucket + IAM user, or a VM + volume) and its credentials; I did not create anything in OCI.
 
+### Capacity, growth, retention and cost (measured 2026-12-04)
+
+| Input | Measured | Used for |
+|---|---|---|
+| Application set (5 dumps + 2 tars, uncompressed) | 19.5 MiB; restic compression ratio 1.05× (dumps are already compressed) | nightly increment, worst case = full set |
+| Biggest contributor | `temporal` dump 18 MiB (database 116 MB; `temporal_visibility` 343 MB, `sbam` 14 MB, `keycloak` 14 MB) | Temporal history grows with usage |
+| Vault image | LUKS volume 8 GiB, of which ~213 MiB stored after compression (the rest is unwritten zeros); a second image added ~200 MiB (deduplication of encrypted blocks is poor) | weekly increment, worst case = one more image |
+| Local repositories today | `sbam-dev` 233 MiB, `sbam-vault` 432 MiB | baseline |
+
+| Repository | Policy | Steady state (current volumes) | Worst case (usage ×5) |
+|---|---|---|---|
+| Application sets | every set of the last 30 days + newest + `keep` | 30 × 20 MiB ≈ 0.6 GiB | 30 × 100 MiB ≈ 3 GiB |
+| Vault images | 8 weekly + 6 monthly + newest + `keep` | 14 × ~0.2 GiB ≈ 3 GiB | the same (the volume is 8 GiB; compressed content grows only with vault data) |
+| **Total offsite envelope** | | **≈ 3.6 GiB** | **≈ 6–7 GiB** (add the pinned baselines, ~0.5 GiB) |
+
+Both fit inside the **20 GiB** Always Free Object Storage (option C) or the 100–150 GB free block volume (option D) with room to spare; a growth rate of 5× current volumes still leaves two thirds of the free object storage unused.
+**Cost:** USD 0 while inside the Always Free allowances quoted above; anything beyond them is billable and I did not provision anything. Recovery time from offsite is download time of the newest set (20 MiB: seconds) plus the restore (12–15 s measured); the vault image is ~0.2–0.4 GiB transferred (the stream is compressed) plus a `dd` and the passphrase.
+
+**Exact owner actions to finish (nothing here has been done):**
+
+1. Decide C or D. (C is the least to operate; D keeps the append-only guarantee and the same rest-server runbook.)
+2. *Option C:* in the OCI console (region ap-mumbai-1) create a bucket `sbam-backup` (Standard tier, **no public access**, versioning on, optionally a retention rule of 30 days); create an IAM user `sbam-backup` in a group whose policy allows only `OBJECT_CREATE`, `OBJECT_READ`, `OBJECT_INSPECT` and `BUCKET_INSPECT` on that bucket (no delete: prune then needs the retention rule or a separate, offline credential); create a *Customer Secret Key* for it and give me the access key id and secret through `/etc/sbam/secrets/` (root-only), never in chat. restic's S3 endpoint is `https://<tenancy namespace>.compat.objectstorage.ap-mumbai-1.oraclecloud.com`.
+3. *Option D:* create an Always Free `VM.Standard.A1.Flex` (1 OCPU, 6 GB) in the existing VCN with **no public IP**, a 100 GB boot/block volume (free quota: 200 GB total minus the 50 GB `bam-edge` boot volume), a security list that admits only the WireGuard hub's source and SSH from `bam-edge`; add it as a WireGuard peer on the hub; run `compose/backup/compose.backup-host.yaml` there; send me its WireGuard address. Confirm in the console that the account's Always Free reclaim policy tolerates a lightly used instance.
+4. Whichever you pick: copy `backup_repo_password` and `backup_vault_repo_password` to your password manager **before** the first offsite run (`sudo cat /etc/sbam/secrets/<name>` at your own terminal).
+5. I then add a second target to the nightly (`BACKUP_HOST` / `BACKUP_USER` for D; a small `restic -r s3:` wrapper for C), run `verify-restore.sh` against it, and record the result here.
+
 ## Operations
 
 - Status: `tail -1 /var/lib/sbam-backup/log.jsonl` (`"result": "OK"`), `systemctl list-timers 'sbam-*'`, `cat /var/lib/sbam-backup/last_success`.
