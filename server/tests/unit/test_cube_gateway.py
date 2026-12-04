@@ -6,8 +6,8 @@ The names follow the gateway's rules, so a failing test says which rule broke.
 
 import http.client
 import http.server
-import ipaddress
 import importlib.util
+import ipaddress
 import json
 import sys
 import threading
@@ -298,7 +298,7 @@ def stack(tmp_path: Path) -> Iterator[Stack]:
     s.close()
 
 
-# ---- per-run egress evidence through the gateway (local BAM of a developer) -------------------------
+# ---- per-run egress evidence through the gateway (a developer's local BAM) ------------------
 
 EVENTS = b'{"vm_id": "x", "verdict": "BLOCK"}\n'
 
@@ -356,7 +356,7 @@ def test_gw_collector_credential_is_internal_and_the_callers_is_not_forwarded(
 ) -> None:
     sid = stack.create("alice")
     stack.evidence.results[sid] = (200, EVENTS)
-    status, out = stack.api("GET", f"/egress/{sid}", "alice")
+    _, out = stack.api("GET", f"/egress/{sid}", "alice")
     assert [a for _, a in stack.evidence.seen] == [f"Bearer {EVIDENCE_TOKEN}"]
     assert (
         EVIDENCE_TOKEN.encode() not in out

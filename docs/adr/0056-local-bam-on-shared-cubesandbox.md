@@ -27,7 +27,7 @@ The onboarding section of `cubesandbox-local-host.md` stopped at "pip install th
 
 ## Acceptance (what is evidenced, what is not)
 
-See the matrix in the runbook. Evidenced on the live host: the product's own E13.1 suite as a developer (8/8 through the gateway, evidence included); hosted-style worker plus two differently modified developer workers at once (distinct template builds, own evidence only, foreign evidence 404, quotas incl. hosted's reserve, cancel, abandoned VM); 100 gateway unit tests. **Not evidenced:** the UI-driven run from a separate laptop (project creation, skill generation, sandbox execution, evidence display). It needs a second machine on the tailnet with the full BAM stack; until it is run the integration is verified at the worker level, not at the application level, and is reported that way.
+See the matrix in the runbook. Evidenced on the live host: the product's own E13.1 suite as a developer (8/8 through the gateway, evidence included); hosted-style worker plus two differently modified developer workers at once (distinct template builds, own evidence only, foreign evidence 404, quotas incl. hosted's reserve, cancel, abandoned VM); 112 unit tests (gateway, evidence service, worker mock control). **Not evidenced:** the UI-driven run from a separate laptop (project creation, skill generation, sandbox execution, evidence display). It needs a second machine on the tailnet with the full BAM stack; until it is run the integration is verified at the worker level, not at the application level, and is reported that way.
 
 ## Coordination with the database / authentication / UI rework
 

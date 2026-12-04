@@ -1,14 +1,16 @@
 """Hosted BAM and two independently modified LOCAL BAM workers on the one shared CubeSandbox host.
 
-The product's own adapter and egress reader against the real gateway: `CubeSandboxBackend` and `HttpEgressReader`, as a
-local worker uses them with `SANDBOX_MODE=CUBESANDBOX`. Three workers run at the same time:
+The product's own adapter and egress reader against the real gateway: `CubeSandboxBackend`
+and `HttpEgressReader`, as a local worker uses them with `SANDBOX_MODE=CUBESANDBOX`.
+Three workers run at the same time:
 
-  hosted : a service principal, the default template alias, evidence read from the collector (the hosted path);
-  dev A  : a developer principal, channel `alice` (modified harness), evidence read THROUGH THE GATEWAY;
-  dev B  : another developer principal, channel `bobx` (a different modified harness), evidence through the gateway.
+  hosted : a service principal, the default template alias, evidence read from the collector;
+  dev A  : a developer principal, channel `alice` (modified harness), evidence THROUGH THE GATEWAY;
+  dev B  : another developer principal, channel `bobx` (another modified harness), same.
 
-Opt in with LOCAL_BAM_ACCEPTANCE=1 and the files named in `need()` (token files, never token values). Once opted in nothing
-skips. Run from a machine that reaches the gateway; see docs/runbooks/local-bam-on-shared-cubesandbox.md.
+Opt in with LOCAL_BAM_ACCEPTANCE=1 and the files named in `need()` (token files, never values).
+Once opted in nothing skips. Run from a machine that reaches the gateway; see
+docs/runbooks/local-bam-on-shared-cubesandbox.md.
 """
 
 import asyncio
@@ -182,7 +184,7 @@ async def probe(inst: Instance, handle: VmHandle) -> dict[str, str]:
 
 
 async def evidence(inst: Instance, vm_id: str, wait_s: float = 90.0) -> list[Any]:
-    """Events for a VM, retried while the collector is still joining its logs (409/404 right after the run)."""
+    """Events for a VM, retried while the collector joins its logs (409/404 after a run)."""
     end = asyncio.get_event_loop().time() + wait_s
     while True:
         try:
@@ -324,7 +326,7 @@ def test_an_abandoned_vm_frees_its_slot_by_its_ttl_and_the_worker_keeps_working(
     dev_b: Instance,
 ) -> None:
     async def case() -> None:
-        lost = await dev_b.backend.create(
+        await dev_b.backend.create(
             dev_b.spec(ttl_s=45)
         )  # a worker that died after creating a VM never destroys it
         other = await dev_b.backend.create(dev_b.spec(ttl_s=240))
