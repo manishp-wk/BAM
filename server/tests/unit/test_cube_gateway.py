@@ -402,7 +402,7 @@ def test_gw_unexpected_collector_status_is_502(stack: Stack) -> None:
     assert stack.api("GET", f"/egress/{sid}", "alice")[0] == 502
 
 
-# ---- the shared mock API for a developer's local BAM ---------------------------------------------------
+# ---- the shared mock API for a developer's local BAM -------------------------------------------
 
 RUN = "11111111-2222-3333-4444-555555555555"
 
