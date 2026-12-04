@@ -65,6 +65,9 @@ def native() -> dict[str, float]:
         cmd = NATIVE[:3] + ["-v", f"{work}:/work"] + NATIVE[3:]
         return parse(subprocess.run([*cmd, PAYLOAD], capture_output=True, text=True, check=True).stdout)
     finally:
+        # the container wrote as uid 10001: remove through a container, not as the invoking user
+        subprocess.run(["docker", "run", "--rm", "-v", f"{work}:/w", "--entrypoint", "sh", "skill-runtime:local", "-c", "true"], capture_output=True)
+        subprocess.run(["docker", "run", "--rm", "--user", "0", "-v", f"{work}:/w", "--entrypoint", "sh", "skill-runtime:local", "-c", "rm -rf /w/* /w/.[!.]*"], capture_output=True)
         shutil.rmtree(work, ignore_errors=True)
 
 
