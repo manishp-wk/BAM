@@ -1,0 +1,8 @@
+# 2026-12-04, live, product's own MockApiClient + MockDefinition against http://<gateway>:23000/mock (real sbam-mock-api behind it)
+A install through the gateway: ok (real mock API behind it)
+A journal: MockJournal
+B journal -> 404
+B overwrite -> 404
+B remove (client treats 404 as gone) -> A still has it: True
+A remove ok
+after remove, A journal -> 404
