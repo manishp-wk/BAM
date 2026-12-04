@@ -79,14 +79,15 @@ To raise capacity, raise `CUBE_VM_CPUS`/`CUBE_VM_MEMORY_MB` and the two limits t
 started; `409` partial, `404` never seen, `503` down or capture output not understood. The worker turns every non-200 into `EGRESS_LOG_UNAVAILABLE`.
 `/healthz` reports `up taps_seen=N`. The hosted `worker-test` reads it with `SANDBOX_EGRESS_URL` and `SANDBOX_EGRESS_TOKEN` (values in the untracked `compose/.env`).
 
-## Developer onboarding (no CubeSandbox install, no hosted BAM)
+## Developer onboarding
 
-1. Join the tailnet (the tailnet owner invites you). The platform owner runs `cube_keys.py add <you> developer` and sends the token privately.
-2. `pip install cubesandbox==0.7.3`
-3. Set `CUBE_API_URL=http://100.114.192.63:23000`, `CUBE_API_KEY=<token>`, `CUBE_PROXY_NODE_IP=100.114.192.63`, `CUBE_PROXY_PORT_HTTP=23080`,
-   `CUBE_TEMPLATE_ALIAS=<alias from template.env>`.
-4. `python compose/sandbox-host/dev_smoke.py` — exit 0: create, upload, run as `sbam` (uid 10001), read the result, internet blocked, cleanup.
-   `DEV_JOB=my.py` runs your own code. Developer runs never certify; only the hosted worker in `SANDBOX_MODE=CUBESANDBOX` does.
+A developer uses this host at three levels; only the second is the normal one ([ADR 0056](../adr/0056-local-bam-on-shared-cubesandbox.md)):
+
+1. **Direct SDK** (infrastructure check, quick experiments): `pip install cubesandbox==0.7.3`, set `CUBE_API_URL=http://<gateway>:23000`, `CUBE_API_KEY=<token>`, `CUBE_PROXY_NODE_IP=<gateway>`, `CUBE_PROXY_PORT_HTTP=23080`, `CUBE_TEMPLATE_ALIAS=<alias from template.env>`, then `python compose/sandbox-host/dev_smoke.py` (exit 0: create, upload, run as `sbam` uid 10001, read the result, internet blocked, cleanup). It proves the host answers; it is **not** a BAM test.
+2. **Local BAM** (the requirement): the developer runs the whole application on their laptop and its test worker uses this host, with evidence and mock control through the gateway: **[local-bam-on-shared-cubesandbox.md](local-bam-on-shared-cubesandbox.md)** (setup, own template channel, limits, failures, acceptance matrix).
+3. **Hosted BAM**: the platform's own worker (service principal, internal collector). Only its records are authoritative certification.
+
+Operator tasks per developer: tailnet invitation; `python3 compose/sandbox-host/cube_keys.py add <name> developer` (token shown once, send privately); if their branch changes harness/contracts/worker code, `ops/cubesandbox/dev-template.sh <channel> <git url> <ref>`.
 
 ## Tests and how to run them
 
@@ -94,6 +95,7 @@ started; `409` partial, `404` never seen, `503` down or capture output not under
 |---|---|---|
 | Gateway + egress service units | `cd server && uv run pytest tests/unit/test_cube_gateway.py tests/unit/test_cube_egress_service.py` | 66 passed |
 | Live gateway security (auth, 404 ownership, policy, path spellings, quota bypass, revocation, exposure) | `compose/sandbox-host/security_check.py` (env in its docstring) | 36/36 |
+| Local-BAM integration (developer as a worker: E13.1 8/8; hosted + two modified developers at once) | `server/tests/integration/test_local_bam_shared_cubesandbox.py` (opt in with `LOCAL_BAM_ACCEPTANCE=1`, env in its docstring) | 5 passed (2026-12-04); UI end-to-end from a laptop: not yet run |
 | Live load, cancel, TTL, exhaustion | `compose/sandbox-host/loadtest.py ramp|cancel|ttl|exhaust` | ramp 8 jobs x2.04, BAM canary 0.37 s under developer saturation; cancel, TTL and exhaustion pass |
 | E13.1 host acceptance | `cd server && uv run pytest -m integration tests/integration/test_e13_1_cubesandbox_host.py` with the `SANDBOX_*`, `CUBE_*`, `MOCK_API_URL=http://sbam-mock-api:8090`, `MOCK_API_IP=172.20.3.5`, `SBAM_CUBE_HOST_IP=100.114.192.63` settings | 8 passed (T05 is manual) |
 | End-to-end canary | `systemctl start cubesandbox-canary` | ok in ~5 s; fails when the evidence service is stopped |
