@@ -40,6 +40,9 @@ case " $* " in
   *" restore "*)
     for a in "$@"; do [[ $a == *:/restore ]] && target="${a%:/restore}"; done
     mkdir -p "$target/data" && cp -R "$FAKE_DIR/set" "$target/data/$SET_ID"; exit 0 ;;
+  *" pg_restore --list"*) cat >/dev/null; echo "; Dumped from database version: ${FAKE_DUMP_PG:-16.4}"
+    exit 0 ;;
+  *" postgres --version"*) echo "postgres (PostgreSQL) ${FAKE_TARGET_PG:-16.4}"; exit 0 ;;
   *" pg_restore "*) cat >/dev/null; [[ $* == *" -d ${FAKE_FAIL:-none} "* ]] && exit 1; exit 0 ;;
   *" tar -C /v -xf "*) cat >/dev/null; exit 0 ;;
   *"sbam_api.artifacts.verify"*) echo "${FAKE_VERIFY}"; [[ $FAKE_VERIFY == *'"ok": true'* ]] ;;
@@ -76,7 +79,10 @@ class DrillVm:
         (bundle / "compose" / "compose.yaml").write_text("name: sbam\n")
         (bundle / "scripts").mkdir()
         (bundle / "scripts" / "deploy.sh").write_text(
-            'echo "deploy $*" >>"$FAKE_DIR/calls"; exit "${FAKE_DEPLOY_RC:-0}"\n'
+            'echo "deploy $*" >>"$FAKE_DIR/calls"\n'
+            'if [[ -n ${FAKE_DEPLOY_FAIL_FIRST:-} && ! -e "$FAKE_DIR/deploy-failed-once" ]]; then\n'
+            '  touch "$FAKE_DIR/deploy-failed-once"; exit 1; fi\n'
+            'exit "${FAKE_DEPLOY_RC:-0}"\n'
         )
         self.secrets = tmp / "secrets"
         self.secrets.mkdir()
@@ -150,11 +156,11 @@ def test_e16_5_t02_drill_restores_starts_verifies_and_reports(vm: DrillVm) -> No
             "up -d --wait postgres",
             " create",
             "tar -C /v -xf",
-            "pg_restore",
+            "pg_restore -U",
         )
     ]
     assert steps == sorted(steps)  # restore set -> postgres -> volumes -> databases
-    assert sum("pg_restore" in c for c in calls) == 5 and sum("-xf" in c for c in calls) == 2
+    assert sum("pg_restore -U" in c for c in calls) == 5 and sum("-xf" in c for c in calls) == 2
     deploy = next(c for c in calls if c.startswith("deploy "))
     assert f"--id drill-{SET_ID}" in deploy and "--env dev" in deploy  # the mock-LLM overlay
     assert sum("sbam_api.artifacts.verify" in c for c in calls) == 2  # frozen, then --all
@@ -386,3 +392,113 @@ def test_1329_restore_t04_redirect_to_unready_service_does_not_pass(
     result = vm.drill(SMOKE_URLS=f"{origin}/redirect", SMOKE_CACERT=str(ca), REAL_CURL=CURL or "")
     assert result.returncode == 1
     assert vm.report()["smoke_ok"] is False
+
+
+# --- authoritative results (ADR 0054): a FAIL is recorded, the set is chosen by type ---
+
+
+def _restic_calls(vm: DrillVm) -> list[str]:
+    return [c for c in vm.calls() if " restore " in c]
+
+
+def test_drill_selects_the_set_by_the_environments_tag_not_the_newest_snapshot(vm: DrillVm) -> None:
+    assert vm.drill().returncode == 0
+    (call,) = _restic_calls(vm)
+    assert (
+        "--tag sbam-prod latest" in call
+    )  # never a bare `latest`: that is the newest snapshot of any kind
+
+    for old in (vm.tmp / "drill").glob("drill-*.json"):
+        old.unlink()
+    shutil.rmtree(vm.tmp / "drill" / "restore")
+    assert vm.drill("--set", SET_ID).returncode == 0
+    assert f"set:{SET_ID},sbam-prod" in _restic_calls(vm)[-1]
+
+
+def test_drill_every_failure_leaves_a_fail_report_with_phase_and_reason(
+    vm: DrillVm, prod_port: int
+) -> None:
+    out = vm.drill(DRILL_FORBIDDEN_HOSTS=f"127.0.0.1:{prod_port}")
+    assert out.returncode == 1
+    report = vm.report()
+    assert report["result"] == "FAIL" and report["phase"] == "isolation"
+    assert "isolated from production" in str(report["reason"])
+
+
+@pytest.mark.parametrize(
+    "mutate,why",
+    [
+        (lambda m: m.update(env="staging"), "env"),  # another environment's set
+        (
+            lambda m: m.update(set="not-a-set-id"),
+            "set id",
+        ),  # not an application set (e.g. a volume image)
+        (
+            lambda m: m["files"].update({"sbam_secure.img": {"sha256": "0" * 64, "size": 1}}),
+            "file type",
+        ),
+    ],
+)
+def test_drill_refuses_a_snapshot_that_is_not_an_application_set_of_this_environment(
+    vm: DrillVm, mutate: object, why: str
+) -> None:
+    path = vm.fake / "set" / "manifest.json"
+    manifest = json.loads(path.read_text())
+    mutate(manifest)  # type: ignore[operator]
+    path.write_text(json.dumps(manifest))
+    out = vm.drill()
+    assert out.returncode == 1, why
+    assert vm.report()["phase"] == "validate"
+    assert not any("pg_restore" in c for c in vm.calls())
+
+
+def test_drill_refuses_dumps_from_a_newer_postgresql_than_the_target(vm: DrillVm) -> None:
+    out = vm.drill(FAKE_DUMP_PG="17.2", FAKE_TARGET_PG="16.4")
+    assert out.returncode == 1 and vm.report()["phase"] == "restore"
+    assert not any("pg_restore -U" in c for c in vm.calls())
+
+
+def test_drill_retries_a_deploy_that_was_only_slow(vm: DrillVm) -> None:
+    out = vm.drill(FAKE_DEPLOY_FAIL_FIRST="1", DEPLOY_RETRY_WAIT="0")
+    assert out.returncode == 0, out.stderr
+    assert sum(c.startswith("deploy ") for c in vm.calls()) == 2 and vm.report()["result"] == "PASS"
+
+
+def test_drill_a_deploy_that_never_becomes_healthy_is_a_recorded_fail(vm: DrillVm) -> None:
+    out = vm.drill(FAKE_DEPLOY_RC="1", DEPLOY_RETRY_WAIT="0")
+    assert out.returncode == 1
+    report = vm.report()
+    assert report["result"] == "FAIL" and report["phase"] == "deploy"
+    assert sum(c.startswith("deploy ") for c in vm.calls()) == 2
+
+
+def test_drill_with_nothing_frozen_to_verify_is_a_fail_unless_waived(vm: DrillVm) -> None:
+    empty = '{"checked": 0, "matched": 0, "mismatched": [], "missing": [], "ok": true}'
+    out = vm.drill(FAKE_VERIFY=empty)
+    assert out.returncode == 1
+    report = vm.report()
+    assert report["result"] == "FAIL" and report["frozen_checked"] == 0
+
+    for old in (vm.tmp / "drill").glob("drill-*.json"):
+        old.unlink()
+    shutil.rmtree(vm.tmp / "drill" / "restore")
+    waived = vm.drill(FAKE_VERIFY=empty, DRILL_ALLOW_EMPTY_FROZEN="1")
+    report = vm.report()
+    assert (
+        waived.returncode == 0 and report["frozen_empty_waived"] is True
+    )  # recorded, never silent
+
+
+def test_drill_runs_the_verifier_through_the_secrets_wrapper(vm: DrillVm) -> None:
+    assert vm.drill().returncode == 0
+    verify = [c for c in vm.calls() if "sbam_api.artifacts.verify" in c]
+    assert len(verify) == 2 and all(
+        "/sbam/with-secrets.sh" in c for c in verify
+    )  # DATABASE_URL is built there
+
+
+def test_drill_report_splits_restore_and_deploy_time(vm: DrillVm) -> None:
+    assert vm.drill().returncode == 0
+    report = vm.report()
+    assert report["restore_seconds"] >= 0 and report["deploy_to_green_seconds"] >= 0  # type: ignore[operator]
+    assert report["rto_seconds"] >= report["deploy_to_green_seconds"]  # type: ignore[operator]

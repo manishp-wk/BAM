@@ -14,6 +14,12 @@
 #   6. report: RPO = failure time (default: now) - end of the set, RTO = start -> smoke green, hash
 #      counts; PASS only when 0 <= RPO <= 24 h, 0 <= RTO <= 8 h, smoke checks pass and all hashes verify.
 # The drill runs the dev overlay (mock LLM): it calls nothing outside the VM.
+# Authoritative result: EVERY exit path writes $DRILL_DIR/drill-<time>.json (result PASS or FAIL, phase, reason), so a failed drill is a
+# recorded FAIL, not a silence. PASS additionally needs: the set selected by type (the env's own tag, never "newest snapshot of any kind"),
+# a manifest of this environment whose files are only dumps and tars, dumps a PostgreSQL major version the restore target can read, the
+# deploy retried once after a grace period (idempotent: a service that was merely slow gets its readiness), artifact verification run
+# through the secrets wrapper, and at least one frozen artifact actually verified (DRILL_ALLOW_EMPTY_FROZEN=1 waives that for a source
+# with no frozen artifact and says so in the report).
 # Env: BACKUP_HOST, BACKUP_USER, BACKUP_CACERT, SBAM_SECRETS_DIR (backup_repo_password,
 # backup_rest_password), DRILL_DIR (/var/lib/sbam-drill), DRILL_FORBIDDEN_HOSTS, SMOKE_URLS (required),
 # SMOKE_CACERT (optional CA bundle for HTTPS smoke targets; system trust by default).
@@ -25,9 +31,26 @@ DATABASES=(sbam temporal temporal_visibility keycloak langfuse)
 VOLUMES=(storage cognee_data)
 RPO_MAX=$((24 * 3600)) RTO_MAX=$((8 * 3600))
 
-die() { printf 'drill: %s\n' "$*" >&2; exit 1; }
+phase=start reason=""
+die() { reason="$*"; printf 'drill: %s\n' "$*" >&2; exit 1; }
 say() { printf 'drill: %s\n' "$*"; }
 epoch() { date -u -d "$1" +%s; }
+json_get() { python3 -c 'import json,sys
+d = json.loads(sys.stdin.read() or "{}")
+print(d.get(sys.argv[1], ""))' "$1"; }
+report_written=0
+# Any exit before the final report (die, a failed command under set -e, a signal) leaves a FAIL report behind.
+on_exit() {
+  local rc=$?
+  if ((rc != 0 && report_written == 0)) && [[ -n "${drill:-}" ]]; then
+    mkdir -p "$drill" 2>/dev/null || return
+    printf '{"result": "FAIL", "phase": "%s", "reason": "%s", "started": "%s", "failed_at": "%s", "set": "%s"}\n' \
+      "$phase" "${reason:-command failed (exit $rc)}" "${started:-}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${set_name:-}" \
+      >"$drill/drill-$(date -u +%Y%m%dT%H%M%SZ).json" 2>/dev/null || true
+    printf 'drill: FAIL in phase %s: %s (report in %s)\n' "$phase" "${reason:-command failed (exit $rc)}" "$drill" >&2
+  fi
+}
+trap on_exit EXIT
 
 env_file="" release="" bundle="" set_id="latest" failure_at=""
 while (($#)); do
@@ -56,6 +79,7 @@ fi
 started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 t0="$(epoch "$started")"
 
+phase=isolation
 # --- 1. isolation ----------------------------------------------------------------------------------
 if [[ -n "$(docker volume ls -q --filter name=sbam_pgdata)" ]]; then
   die "this VM already has SBAM data (volume sbam_pgdata): the drill only runs on a clean VM"
@@ -69,8 +93,11 @@ done
 
 # --- 2. the backup set -----------------------------------------------------------------------------
 rm -rf "$drill/restore" && mkdir -p "$drill/restore"
-selector=(latest)
-[[ "$set_id" == latest ]] || selector=(--tag "set:$set_id" latest)
+phase=select
+# Select by TYPE: this environment's application sets carry the tag $BACKUP_USER (backup.sh: --tag sbam-<env>). "latest" alone is the
+# newest snapshot of any kind in the repository (a volume image, another tool's snapshot) and restoring that is not a drill.
+selector=(--tag "$BACKUP_USER" latest)
+[[ "$set_id" == latest ]] || selector=(--tag "set:$set_id,$BACKUP_USER" latest)
 docker run --rm -v "$drill/restore:/restore" -v "$secrets/backup_repo_password:/run/repo_password:ro" \
   ${BACKUP_CACERT:+-v "$BACKUP_CACERT:/run/backup-ca.pem:ro"} \
   -e RESTIC_REPOSITORY="rest:https://$BACKUP_HOST/$BACKUP_USER/" -e RESTIC_PASSWORD_FILE=/run/repo_password \
@@ -80,6 +107,15 @@ docker run --rm -v "$drill/restore:/restore" -v "$secrets/backup_repo_password:/
 manifest="$(find "$drill/restore" -name manifest.json | head -1)"
 [[ -n "$manifest" ]] || die "the restored set has no manifest.json"
 set_dir="$(dirname "$manifest")"
+phase=validate
+python3 - "$manifest" "${BACKUP_USER#sbam-}" <<'PY' || die "the restored snapshot is not an application backup set of this environment"
+import json, re, sys
+m = json.load(open(sys.argv[1]))
+assert re.fullmatch(r"\d{8}T\d{6}Z", m.get("set", "")), "manifest.set is not a set id"
+assert m.get("env") == sys.argv[2], f"manifest.env {m.get('env')!r} is not {sys.argv[2]!r}"
+bad = [f for f in m.get("files", {}) if not f.endswith((".dump", ".tar"))]
+assert not bad and any(f.endswith(".dump") for f in m["files"]), f"unexpected files in a set: {bad}"
+PY
 for f in "${DATABASES[@]/%/.dump}" "${VOLUMES[@]/%/.tar}"; do
   want="$(grep -o "\"$f\": {\"sha256\": \"[0-9a-f]*\"" "$manifest" | grep -o '[0-9a-f]\{64\}')" ||
     die "$f is not in the manifest"
@@ -95,6 +131,10 @@ compose() {
     -f "$bundle/compose/compose.deploy.yaml" -f "$bundle/compose/compose.dev.yaml" "$@"
 }
 compose up -d --wait postgres # a fresh volume: init.sh creates the roles and empty databases
+phase=restore
+dumpver="$(compose exec -T postgres pg_restore --list <"$set_dir/${DATABASES[0]}.dump" 2>/dev/null | sed -n 's/^;[[:space:]]*Dumped from database version:[[:space:]]*\([0-9]*\).*/\1/p' | head -1)"
+targetver="$(compose exec -T postgres postgres --version | sed -E 's/.* ([0-9]+)\..*/\1/')"
+[[ -n "$dumpver" && "$dumpver" -le "$targetver" ]] || die "the dumps are from PostgreSQL ${dumpver:-unknown}, the restore target is $targetver"
 compose create # every volume, with its Compose labels, before anything writes to it
 for vol in "${VOLUMES[@]}"; do
   docker run --rm -i --network none -v "sbam_$vol:/v" "$TAR_IMAGE" tar -C /v -xf - <"$set_dir/$vol.tar" ||
@@ -106,11 +146,30 @@ for db in "${DATABASES[@]}"; do
 done
 
 # --- 4. start, 5. verify and smoke ----------------------------------------------------------------
-SBAM_RELEASES="$drill/releases" SBAM_ENV_FILE="$env_file" WATCH_CHECKS="${WATCH_CHECKS:-6}" \
-  bash "$bundle/scripts/deploy.sh" --env dev --id "drill-$set_name" --release "$release" \
-  --bundle "$bundle" || die "the restored stack did not become healthy"
-frozen="$(compose exec -T sbam-api python -m sbam_api.artifacts.verify)" && frozen_ok=1 || frozen_ok=0
-every="$(compose exec -T sbam-api python -m sbam_api.artifacts.verify --all)" && all_ok=1 || all_ok=0
+phase=deploy
+restored_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+deployed=0
+for attempt in $(seq 1 "${DEPLOY_ATTEMPTS:-2}"); do
+  if SBAM_RELEASES="$drill/releases" SBAM_ENV_FILE="$env_file" WATCH_CHECKS="${WATCH_CHECKS:-6}" \
+    bash "$bundle/scripts/deploy.sh" --env dev --id "drill-$set_name" --release "$release" --bundle "$bundle"; then
+    deployed=1; break
+  fi
+  say "deploy attempt $attempt did not become healthy; waiting ${DEPLOY_RETRY_WAIT:-60} s and retrying (deploy.sh is idempotent)"
+  sleep "${DEPLOY_RETRY_WAIT:-60}"
+done
+((deployed)) || die "the restored stack did not become healthy"
+phase=verify
+# Through the secrets wrapper, as the services run: DATABASE_URL is built there from the secret file (a plain exec has none).
+api_exec() { compose exec -T sbam-api /bin/sh /sbam/with-secrets.sh "$@"; }
+frozen="$(api_exec python -m sbam_api.artifacts.verify)" && frozen_ok=1 || frozen_ok=0
+every="$(api_exec python -m sbam_api.artifacts.verify --all)" && all_ok=1 || all_ok=0
+frozen_checked="$(printf '%s' "$frozen" | json_get checked)"; frozen_checked="${frozen_checked:-0}"
+frozen_waived=false
+if ((frozen_ok && frozen_checked == 0)); then
+  if [[ "${DRILL_ALLOW_EMPTY_FROZEN:-}" == 1 ]]; then frozen_waived=true
+  else say "no frozen artifact was verified (checked 0): this source has none to prove integrity with"; frozen_ok=0; fi
+fi
+phase=smoke
 smoke_ok=1
 for url in ${SMOKE_URLS:-}; do
   code="$(curl "${smoke_args[@]}" "$url")" || code=000
@@ -123,11 +182,14 @@ rpo=$(($(epoch "${failure_at:-$started}") - $(epoch "$set_end")))
 rto=$(($(epoch "$green") - t0))
 result=PASS
 ((0 <= rpo && rpo <= RPO_MAX && 0 <= rto && rto <= RTO_MAX && frozen_ok && all_ok && smoke_ok)) || result=FAIL
+phase=report
 report="$drill/drill-$(date -u +%Y%m%dT%H%M%SZ).json"
-printf '{"result": "%s", "set": "%s", "set_end": "%s", "started": "%s", "smoke_green": "%s", "rpo_seconds": %s, "rto_seconds": %s, "rpo_ok": %s, "rto_ok": %s, "smoke_ok": %s, "frozen": %s, "all": %s}\n' \
+printf '{"result": "%s", "set": "%s", "set_end": "%s", "started": "%s", "smoke_green": "%s", "rpo_seconds": %s, "rto_seconds": %s, "rpo_ok": %s, "rto_ok": %s, "smoke_ok": %s, "restore_seconds": %s, "deploy_to_green_seconds": %s, "frozen_checked": %s, "frozen_empty_waived": %s, "frozen": %s, "all": %s}\n' \
   "$result" "$set_name" "$set_end" "$started" "$green" "$rpo" "$rto" \
   "$( ((0 <= rpo && rpo <= RPO_MAX)) && echo true || echo false)" "$( ((0 <= rto && rto <= RTO_MAX)) && echo true || echo false)" \
-  "$( ((smoke_ok)) && echo true || echo false)" "${frozen:-null}" "${every:-null}" >"$report"
+  "$( ((smoke_ok)) && echo true || echo false)" "$(($(epoch "$restored_at") - t0))" "$(($(epoch "$green") - $(epoch "$restored_at")))" \
+  "$frozen_checked" "$frozen_waived" "${frozen:-null}" "${every:-null}" >"$report"
+report_written=1
 cat "$report"
 say "$result: RPO $((rpo / 60)) min (max 24 h), RTO $((rto / 60)) min (max 8 h), report $report"
 [[ "$result" == PASS ]]
