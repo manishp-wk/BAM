@@ -4,7 +4,7 @@ Everything here is a copy of what the host and the throwaway rehearsal VM produc
 
 | Path | What it is |
 |---|---|
-| `drills/drill-run1-FAIL-harness/` | Drill run 1. **FAIL**: my rehearsal harness did not pass the empty-frozen waiver into the VM, and the smoke check could not verify the proxy's random internal CA. Report + log. |
+| `drills/drill-run1-FAIL-harness/` | Drill run 1. **FAIL**: my rehearsal harness did not pass the empty-frozen waiver into the VM, and the smoke check could not verify the proxy's random internal CA. Report (`report.json`) + log (`drill-log.txt`; image-pull noise removed). |
 | `drills/drill-run2-FAIL-harness-ca/` | Run 2. **FAIL, `phase: deploy`**: the CA I seeded for the proxy had a 3-day root; Caddy refuses an intermediate (7 days) that outlives its root. Shows the script now writes an authoritative FAIL with a phase and reason. |
 | `drills/drill-run3-FAIL-smoke-target/` | Run 3. **FAIL**: TLS verified and the waiver was applied, but the smoke target `/` answers 307 (login redirect), not 2xx. |
 | `drills/drill-run4-PASS/` | Run 4. **PASS**: RPO 10 751 s, RTO 243 s (restore 24 s, deploy to green 219 s), smoke `/api/health` 200 over verified TLS. Frozen verification **WAIVED** (`frozen_checked: 0`, `frozen_empty_waived: true`). |
