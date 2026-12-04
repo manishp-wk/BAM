@@ -6,6 +6,7 @@ The names follow the gateway's rules, so a failing test says which rule broke.
 
 import http.client
 import http.server
+import ipaddress
 import importlib.util
 import json
 import sys
@@ -69,9 +70,7 @@ class FakeCube:
                         "startedAt": "2026-12-03T10:00:00Z",
                         "metadata": json.loads(body).get("metadata"),
                     }
-                    self._json(
-                        201, {"sandboxID": sid, "envdAccessToken": "envd-secret"}
-                    )
+                    self._json(201, {"sandboxID": sid, "envdAccessToken": "envd-secret"})
                 else:
                     self._json(200, {})
 
@@ -133,6 +132,46 @@ class FakeCube:
 
 
 EVIDENCE_TOKEN = "internal-reader-token-never-given-to-callers"  # noqa: S105
+MOCK_TOKEN = "internal-mock-control-token-never-given-to-callers"  # noqa: S105
+
+
+class FakeMock:
+    """The shared mock API's control endpoint: bearer token, `/_control/runs/<id>[/journal]`."""
+
+    def __init__(self, tmp_path: Path) -> None:
+        self.seen: list[tuple[str, str, str, bytes]] = []  # (method, path, Authorization, body)
+        outer = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a) -> None:  # type: ignore[no-untyped-def]
+                return
+
+            def _do(self) -> None:
+                body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                outer.seen.append(
+                    (
+                        self.command,
+                        self.path,
+                        self.headers.get("Authorization", ""),
+                        body,
+                    )
+                )
+                data = b'{"entries": []}' if self.path.endswith("/journal") else b""
+                self.send_response(200 if data else 204)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            do_GET = do_PUT = do_DELETE = _do  # noqa: N815
+
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.token_file = str(tmp_path / "mock.token")
+        Path(self.token_file).write_text(MOCK_TOKEN + "\n")
+        self.hostport = f"127.0.0.1:{self.srv.server_address[1]}"
+
+    def close(self) -> None:
+        self.srv.shutdown()
 
 
 class FakeEvidence:
@@ -175,6 +214,7 @@ class Stack:
     def __init__(self, tmp_path: Path) -> None:
         self.cube = FakeCube()
         self.evidence = FakeEvidence(tmp_path)
+        self.mock = FakeMock(tmp_path)
         self.keys_path = str(tmp_path / "keys.json")
         self.tokens = {
             "alice": keys.add(self.keys_path, "alice", "developer", {"max_live": 2}),
@@ -191,6 +231,9 @@ class Stack:
             max_live_total=5,
             evidence=gw.Upstream(self.evidence.hostport),
             evidence_token_file=self.evidence.token_file,
+            developer_allow_out=(ipaddress.ip_network("172.20.3.5/32"),),
+            mock=gw.Upstream(self.mock.hostport),
+            mock_token_file=self.mock.token_file,
         )
         self.servers = gw.make_servers(self.gateway, ["127.0.0.1:0"], ["127.0.0.1:0"])
         for s in self.servers:
@@ -233,14 +276,10 @@ class Stack:
         host: str | None = None,
         header: str = "Authorization",
     ) -> tuple[int, bytes]:
-        return self.call(
-            self.api_port, method, path, who, body, host=host, header=header
-        )
+        return self.call(self.api_port, method, path, who, body, host=host, header=header)
 
     def create(self, who: str, body: dict[str, Any] | None = None) -> str:
-        status, out = self.api(
-            "POST", "/sandboxes", who, body or {"templateID": "sbam-rt-x"}
-        )
+        status, out = self.api("POST", "/sandboxes", who, body or {"templateID": "sbam-rt-x"})
         assert status == 201, out
         return str(json.loads(out)["sandboxID"])
 
@@ -249,6 +288,7 @@ class Stack:
             s.shutdown()
         self.cube.close()
         self.evidence.close()
+        self.mock.close()
 
 
 @pytest.fixture
@@ -305,9 +345,7 @@ def test_gw_evidence_survives_the_sandbox_being_deleted(stack: Stack) -> None:
 
 
 @pytest.mark.parametrize("status", [404, 409, 503])
-def test_gw_collector_statuses_pass_through_unchanged(
-    stack: Stack, status: int
-) -> None:
+def test_gw_collector_statuses_pass_through_unchanged(stack: Stack, status: int) -> None:
     sid = stack.create("alice")
     stack.evidence.results[sid] = (status, b"")
     assert stack.api("GET", f"/egress/{sid}", "alice")[0] == status
@@ -364,13 +402,117 @@ def test_gw_unexpected_collector_status_is_502(stack: Stack) -> None:
     assert stack.api("GET", f"/egress/{sid}", "alice")[0] == 502
 
 
+# ---- the shared mock API for a developer's local BAM ---------------------------------------------------
+
+RUN = "11111111-2222-3333-4444-555555555555"
+
+
+def _sent(stack: Stack) -> dict[str, Any]:
+    return json.loads(stack.cube.requests[-1][3])
+
+
+def test_gw_developer_may_allow_out_only_to_operator_approved_destinations(
+    stack: Stack,
+) -> None:
+    stack.create(
+        "alice",
+        {"templateID": "sbam-rt-x", "network": {"allow_out": ["172.20.3.5/32"]}},
+    )
+    assert _sent(stack)["network"] == {"allow_out": ["172.20.3.5/32"]}
+
+
+@pytest.mark.parametrize(
+    "network",
+    [
+        {"allow_out": ["1.1.1.1/32"]},
+        {"allow_out": ["172.20.3.5/32", "1.1.1.1/32"]},
+        {"allow_out": ["172.20.0.0/16"]},
+        {"allow_out": ["172.20.3.5/32"], "rules": []},
+        {"allow_out": ["172.20.3.5/32"], "deny_out": ["10.0.0.0/8"]},
+        {"allow_out": ["not-a-cidr"]},
+        {"allow_out": []},
+        "allow everything",
+    ],
+)
+def test_gw_developer_network_with_anything_else_is_dropped_entirely(
+    stack: Stack, network: Any
+) -> None:
+    stack.create("alice", {"templateID": "sbam-rt-x", "network": network})
+    sent = _sent(stack)
+    assert "network" not in sent and sent["allow_internet_access"] is False
+
+
+def test_gw_mock_run_is_installed_read_and_removed_by_its_owner_with_the_gateways_token(
+    stack: Stack,
+) -> None:
+    assert stack.api("PUT", f"/mock/_control/runs/{RUN}", "alice", {"definitions": []})[0] == 204
+    assert stack.api("GET", f"/mock/_control/runs/{RUN}/journal", "alice") == (
+        200,
+        b'{"entries": []}',
+    )
+    assert stack.api("DELETE", f"/mock/_control/runs/{RUN}", "alice")[0] == 204
+    assert {a for _, _, a, _ in stack.mock.seen} == {
+        f"Bearer {MOCK_TOKEN}"
+    }  # never the developer's own token
+    assert stack.mock.seen[0][3] == b'{"definitions": []}'
+
+
+def test_gw_mock_run_of_another_developer_is_404_for_read_overwrite_and_delete(
+    stack: Stack,
+) -> None:
+    stack.api("PUT", f"/mock/_control/runs/{RUN}", "alice", {"definitions": []})
+    stack.mock.seen.clear()
+    assert stack.api("GET", f"/mock/_control/runs/{RUN}/journal", "bob")[0] == 404
+    assert stack.api("PUT", f"/mock/_control/runs/{RUN}", "bob", {"definitions": []})[0] == 404
+    assert stack.api("DELETE", f"/mock/_control/runs/{RUN}", "bob")[0] == 404
+    assert (
+        stack.api(
+            "GET",
+            "/mock/_control/runs/99999999-aaaa-bbbb-cccc-dddddddddddd/journal",
+            "bob",
+        )[0]
+        == 404
+    )
+    assert stack.mock.seen == []  # never reached the mock API
+    assert stack.api("GET", f"/mock/_control/runs/{RUN}/journal", "root")[0] == 200
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/mock/",
+        "/mock/_control",
+        "/mock/_control/runs",
+        "/mock/_control/runs/short",
+        f"/mock/_control/runs/{RUN}/x",
+        f"/mock/_control/runs/{RUN}/journal/x",
+        "/mock/health",
+        "/mock/_control/runs/../x",
+        f"/mock/_control/runs/{RUN}%2fjournal",
+    ],
+)
+def test_gw_mock_only_the_per_run_control_paths_exist(stack: Stack, path: str) -> None:
+    assert stack.api("PUT", path, "alice", {})[0] in (400, 404)
+    assert stack.mock.seen == []
+
+
+def test_gw_mock_methods_are_exact_and_need_a_credential(stack: Stack) -> None:
+    assert stack.api("PUT", f"/mock/_control/runs/{RUN}")[0] == 401
+    assert (
+        stack.api("GET", f"/mock/_control/runs/{RUN}", "alice")[0] == 404
+    )  # GET is for the journal only
+    assert stack.api("POST", f"/mock/_control/runs/{RUN}", "alice", {})[0] == 404
+
+
+def test_gw_mock_not_configured_is_503(stack: Stack) -> None:
+    stack.gateway.mock = None
+    assert stack.api("PUT", f"/mock/_control/runs/{RUN}", "alice", {})[0] == 503
+
+
 # ---- authentication ------------------------------------------------------------------------------
 def test_gw_no_credential_is_401_on_both_planes(stack: Stack) -> None:
     assert stack.api("GET", "/sandboxes")[0] == 401
-    assert (
-        stack.call(stack.proxy_port, "GET", "/x", host="49983-sbx000001.cube.app")[0]
-        == 401
-    )
+    assert stack.call(stack.proxy_port, "GET", "/x", host="49983-sbx000001.cube.app")[0] == 401
 
 
 def test_gw_wrong_token_is_401(stack: Stack) -> None:
@@ -416,9 +558,7 @@ def test_gw_create_rewrites_the_request_for_a_developer(stack: Stack) -> None:
 
 
 def test_gw_service_principal_keeps_its_network_allowlist(stack: Stack) -> None:
-    stack.create(
-        "bam", {"templateID": "sbam-rt-x", "network": {"allow_out": ["203.0.113.5/32"]}}
-    )
+    stack.create("bam", {"templateID": "sbam-rt-x", "network": {"allow_out": ["203.0.113.5/32"]}})
     sent = json.loads(stack.cube.requests[-1][3])
     assert (
         sent["network"] == {"allow_out": ["203.0.113.5/32"]}
@@ -444,9 +584,7 @@ def test_gw_developer_cannot_reach_admin_paths_or_network_rules(stack: Stack) ->
     sid = stack.create("alice")
     assert stack.api("GET", "/templates", "alice")[0] == 403
     assert (
-        stack.api(
-            "PUT", f"/sandboxes/{sid}/network", "alice", {"allow_out": ["0.0.0.0/0"]}
-        )[0]
+        stack.api("PUT", f"/sandboxes/{sid}/network", "alice", {"allow_out": ["0.0.0.0/0"]})[0]
         == 403
     )
     assert stack.api("POST", f"/sandboxes/{sid}/fork", "alice", {})[0] == 403
@@ -467,9 +605,7 @@ def test_gw_list_shows_only_the_callers_sandboxes(stack: Stack) -> None:
     a, b = stack.create("alice"), stack.create("bob")
     mine = json.loads(stack.api("GET", "/sandboxes", "alice")[1])
     assert [i["sandboxID"] for i in mine] == [a]
-    assert {
-        i["sandboxID"] for i in json.loads(stack.api("GET", "/sandboxes", "root")[1])
-    } == {a, b}
+    assert {i["sandboxID"] for i in json.loads(stack.api("GET", "/sandboxes", "root")[1])} == {a, b}
 
 
 def test_gw_admin_sees_and_deletes_any_sandbox(stack: Stack) -> None:
@@ -514,9 +650,7 @@ def test_gw_concurrent_creates_never_exceed_the_quota(stack: Stack) -> None:
         t.start()
     for t in threads:
         t.join()
-    assert (
-        results.count(201) == 2 and results.count(429) == 6
-    )  # exactly the quota, never more
+    assert results.count(201) == 2 and results.count(429) == 6  # exactly the quota, never more
     assert stack.gateway.ledger.live_count("bob", time.time()) == results.count(201)
 
 
@@ -530,21 +664,14 @@ def test_gw_data_plane_forwards_only_to_the_owner_and_keeps_the_host(
     assert status == 200 and body.decode() == f"host={host}"
     assert stack.call(stack.proxy_port, "GET", "/files", "bob", host=host)[0] == 404
     assert (
-        stack.call(
-            stack.proxy_port, "GET", "/files", "alice", host="49983-sbx999999.cube.app"
-        )[0]
+        stack.call(stack.proxy_port, "GET", "/files", "alice", host="49983-sbx999999.cube.app")[0]
         == 404
     )
     assert (
-        stack.call(
-            stack.proxy_port, "GET", "/files", "alice", host=f"49983-{sid}.evil.example"
-        )[0]
+        stack.call(stack.proxy_port, "GET", "/files", "alice", host=f"49983-{sid}.evil.example")[0]
         == 404
     )
-    assert (
-        stack.call(stack.proxy_port, "GET", "/files", "alice", host="localhost")[0]
-        == 404
-    )
+    assert stack.call(stack.proxy_port, "GET", "/files", "alice", host="localhost")[0] == 404
 
 
 # ---- reconcile ----------------------------------------------------------------------------------
@@ -558,9 +685,7 @@ def test_gw_reconcile_forgets_vanished_and_kills_expired_and_unowned(
     )
     del stack.cube.sandboxes[gone]  # the host's own TTL removed it
     now = time.time()
-    stack.gateway.ledger.add(
-        expired, "bob", now - 5000, now - 4000
-    )  # past its TTL plus grace
+    stack.gateway.ledger.add(expired, "bob", now - 5000, now - 4000)  # past its TTL plus grace
     stack.cube.sandboxes["orphan1"] = {
         "sandboxID": "orphan1",
         "startedAt": "2020-01-01T00:00:00Z",
@@ -620,9 +745,7 @@ def test_gw_reconcile_leaves_a_create_in_flight_alone(stack: Stack) -> None:
     }
     stack.gateway.ledger.confirm(rid, "sbxlate1", now + 300)
     assert stack.gateway.ledger.owner_of("sbxlate1") == "alice"
-    stack.gateway.ledger.reserve(
-        "alice", now, 2, 5, hold_s=-1
-    )  # an abandoned hold, already past
+    stack.gateway.ledger.reserve("alice", now, 2, 5, hold_s=-1)  # an abandoned hold, already past
     gw.reconcile(stack.gateway, grace_s=120)
     assert stack.gateway.ledger.live_count("alice", now) == 1
 
@@ -638,9 +761,7 @@ def test_gw_basic_authorization_reaches_the_upstream_but_our_bearer_does_not() -
         "up",
     )
     assert sent == {"Authorization": "Basic c2JhbTo=", "Accept": "x", "Host": "up"}
-    assert "Authorization" not in gw.forward_headers(
-        {"Authorization": "Bearer cbk_x"}, None
-    )
+    assert "Authorization" not in gw.forward_headers({"Authorization": "Bearer cbk_x"}, None)
 
 
 def test_gw_v2_paths_follow_the_same_policy(stack: Stack) -> None:
@@ -650,9 +771,7 @@ def test_gw_v2_paths_follow_the_same_policy(stack: Stack) -> None:
     assert stack.api("POST", f"/v2/sandboxes/{b}/connect", "alice", {})[0] == 404
     assert stack.api("GET", f"/v2/sandboxes/{a}/logs", "alice")[0] == 200
     assert stack.api("GET", "/v2/volumes", "alice")[0] == 403
-    assert {
-        i["sandboxID"] for i in json.loads(stack.api("GET", "/v2/sandboxes", "root")[1])
-    } == {
+    assert {i["sandboxID"] for i in json.loads(stack.api("GET", "/v2/sandboxes", "root")[1])} == {
         a,
         b,
     }
@@ -672,9 +791,7 @@ def test_gw_v2_paths_follow_the_same_policy(stack: Stack) -> None:
         "100.64.0.0/10",
     ],
 )
-def test_gw_service_allow_out_cannot_open_private_or_host_ranges(
-    stack: Stack, cidr: str
-) -> None:
+def test_gw_service_allow_out_cannot_open_private_or_host_ranges(stack: Stack, cidr: str) -> None:
     status, _ = stack.api(
         "POST",
         "/sandboxes",
@@ -703,9 +820,7 @@ def test_gw_operator_listed_private_exception_is_honoured(stack: Stack) -> None:
     import ipaddress
 
     stack.gateway.allowed_private = (ipaddress.ip_network("172.20.3.0/24"),)
-    stack.create(
-        "bam", {"templateID": "sbam-rt-x", "network": {"allow_out": ["172.20.3.9/32"]}}
-    )
+    stack.create("bam", {"templateID": "sbam-rt-x", "network": {"allow_out": ["172.20.3.9/32"]}})
     status, _ = stack.api(
         "POST",
         "/sandboxes",
@@ -732,18 +847,13 @@ def test_gw_service_network_update_is_sanitised_and_never_opens_internet(
         "allowInternetAccess": False,
     }
     assert (
-        stack.api(
-            "PUT", f"/sandboxes/{sid}/network", "bam", {"allowOut": ["10.0.0.0/8"]}
-        )[0]
-        == 400
+        stack.api("PUT", f"/sandboxes/{sid}/network", "bam", {"allowOut": ["10.0.0.0/8"]})[0] == 400
     )
     assert stack.api("PUT", f"/sandboxes/{sid}/network", "bam", {"rules": []})[0] == 400
 
 
 def test_gw_admin_network_policy_is_not_restricted(stack: Stack) -> None:
-    stack.create(
-        "root", {"templateID": "sbam-rt-x", "network": {"allow_out": ["10.0.0.0/8"]}}
-    )
+    stack.create("root", {"templateID": "sbam-rt-x", "network": {"allow_out": ["10.0.0.0/8"]}})
 
 
 @pytest.mark.parametrize(
@@ -762,9 +872,7 @@ def test_gw_developer_cannot_smuggle_a_forbidden_path_by_encoding(
 ) -> None:
     sid = stack.create("alice")
     n = len(stack.cube.requests)
-    status, _ = stack.api(
-        "PUT", f"/sandboxes/{sid}{suffix}", "alice", {"allowOut": ["1.1.1.1/32"]}
-    )
+    status, _ = stack.api("PUT", f"/sandboxes/{sid}{suffix}", "alice", {"allowOut": ["1.1.1.1/32"]})
     assert status in (400, 403, 404) and len(stack.cube.requests) == n
 
 
@@ -788,12 +896,8 @@ def test_gw_shared_cap_leaves_the_rest_to_the_service_principal(stack: Stack) ->
     stack.gateway.max_live_shared = 2  # of max_live_total 5: BAM always has 3
     stack.create("alice")
     stack.create("bob")
-    assert (
-        stack.api("POST", "/sandboxes", "alice", {"templateID": "sbam-rt-x"})[0] == 429
-    )
-    assert (
-        stack.api("POST", "/sandboxes", "root", {"templateID": "sbam-rt-x"})[0] == 429
-    )
+    assert stack.api("POST", "/sandboxes", "alice", {"templateID": "sbam-rt-x"})[0] == 429
+    assert stack.api("POST", "/sandboxes", "root", {"templateID": "sbam-rt-x"})[0] == 429
     for _ in range(
         3
     ):  # developers have used their whole pool; BAM still gets every one of its slots
@@ -856,9 +960,7 @@ def _self_signed(tmp_path: Path) -> tuple[str, str]:
         .not_valid_before(now - datetime.timedelta(days=1))
         .not_valid_after(now + datetime.timedelta(days=1))
         .add_extension(
-            x509.SubjectAlternativeName(
-                [x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]
-            ),
+            x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]),
             critical=False,
         )
         .sign(key, hashes.SHA256())
@@ -881,9 +983,7 @@ def test_gw_tls_control_plane_serves_over_tls_and_refuses_plain_http(
     import ssl as _ssl
 
     cert, key = _self_signed(tmp_path)
-    servers = gw.make_servers(
-        stack.gateway, [], [], ["127.0.0.1:0"], gw.tls_context(cert, key)
-    )
+    servers = gw.make_servers(stack.gateway, [], [], ["127.0.0.1:0"], gw.tls_context(cert, key))
     for s in servers:
         threading.Thread(target=s.serve_forever, daemon=True).start()
     port = servers[0].server_address[1]
@@ -895,9 +995,7 @@ def test_gw_tls_control_plane_serves_over_tls_and_refuses_plain_http(
             "/sandboxes",
             headers={"Authorization": f"Bearer {stack.tokens['alice']}"},
         )
-        assert (
-            conn.getresponse().status == 200
-        )  # a verified TLS session, the same authentication
+        assert conn.getresponse().status == 200  # a verified TLS session, the same authentication
         conn.close()
         conn = http.client.HTTPSConnection(
             "127.0.0.1", port, timeout=10, context=_ssl.create_default_context()
@@ -922,15 +1020,11 @@ def test_gw_tls_a_stalled_handshake_does_not_block_other_clients(
     import ssl as _ssl
 
     cert, key = _self_signed(tmp_path)
-    servers = gw.make_servers(
-        stack.gateway, [], [], ["127.0.0.1:0"], gw.tls_context(cert, key)
-    )
+    servers = gw.make_servers(stack.gateway, [], [], ["127.0.0.1:0"], gw.tls_context(cert, key))
     for s in servers:
         threading.Thread(target=s.serve_forever, daemon=True).start()
     port = servers[0].server_address[1]
-    stalled = _socket.create_connection(
-        ("127.0.0.1", port)
-    )  # connects and says nothing
+    stalled = _socket.create_connection(("127.0.0.1", port))  # connects and says nothing
     try:
         ctx = _ssl.create_default_context(cafile=cert)
         conn = http.client.HTTPSConnection("127.0.0.1", port, timeout=5, context=ctx)

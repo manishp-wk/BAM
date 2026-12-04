@@ -22,6 +22,9 @@ Environment (all have safe defaults, see ops/cubesandbox/cubesandbox.env.example
   CUBE_GW_KEYS, CUBE_GW_DB, CUBE_GW_API_UPSTREAM, CUBE_GW_PROXY_UPSTREAM, CUBE_GW_API_LISTEN,
   CUBE_GW_PROXY_LISTEN, CUBE_SANDBOX_DOMAIN, CUBE_GW_MAX_LIVE_TOTAL, CUBE_GW_MAX_LIVE_SHARED,
   CUBE_GW_ALLOWED_PRIVATE, CUBE_GW_RECONCILE_GRACE_S, CUBE_GW_API_TLS_LISTEN, CUBE_GW_TLS_CERT, CUBE_GW_TLS_KEY,
+  CUBE_GW_DEVELOPER_ALLOW_OUT (comma list of CIDRs a DEVELOPER may put in allow_out, e.g. the shared mock API's address; empty =
+  none), CUBE_GW_MOCK_UPSTREAM / CUBE_GW_MOCK_TOKEN_FILE (the shared mock API's control endpoint: developers reach it as
+  /mock/_control/runs/<run id>... with their own token; a run id belongs to whoever first installs it),
   CUBE_GW_EVIDENCE_UPSTREAM (host:port of the internal egress evidence service) and CUBE_GW_EVIDENCE_TOKEN_FILE (its reader token):
   with both set the gateway serves GET /egress/<sandbox id> to the sandbox's OWNER (or an admin), so a developer's local BAM reads its
   own per-run evidence through the same authenticated endpoint and never reaches the collector
@@ -61,6 +64,7 @@ HOP_BY_HOP = frozenset(
 )
 SANDBOX_HOST_RE = re.compile(r"^(\d{1,5})-([0-9A-Za-z-]{6,64})\.(.+)$")
 SANDBOX_PATH_RE = re.compile(r"^/sandboxes/([0-9A-Za-z-]{6,64})(/.*)?$")
+MOCK_CONTROL = re.compile(r"^_control/runs/([A-Za-z0-9][A-Za-z0-9-]{7,63})(/journal)?$")
 EVIDENCE_ID = re.compile(
     r"^[A-Za-z0-9][A-Za-z0-9_-]{3,99}$"
 )  # a sandbox id; anything else is a 404 before any lookup
@@ -251,6 +255,20 @@ class Ledger:
         with self._lock:
             self._db.execute("DELETE FROM sandboxes WHERE id = ?", (rid,))
 
+    def claim_mock_run(self, run_id: str, owner: str, claim: bool) -> bool:
+        """True if `owner` may use mock run `run_id`. With `claim`, the first caller becomes its owner (a PUT installs it)."""
+        with self._lock:
+            self._db.execute(
+                "CREATE TABLE IF NOT EXISTS mock_runs (run_id TEXT PRIMARY KEY, owner TEXT NOT NULL)"
+            )
+            row = self._db.execute(
+                "SELECT owner FROM mock_runs WHERE run_id = ?", (run_id,)
+            ).fetchone()
+            if row is None and claim:
+                self._db.execute("INSERT INTO mock_runs VALUES (?, ?)", (run_id, owner))
+                return True
+        return row is not None and row[0] == owner
+
     def owner_ever(self, sid: str) -> str | None:
         """The owner of a sandbox, also after it was deleted: evidence is read after the run, often after the kill."""
         with self._lock:
@@ -382,14 +400,40 @@ def sanitize_network(
     return out
 
 
+def developer_network(net: Any, approved: tuple[Any, ...]) -> dict[str, Any]:
+    """What a developer may keep of a `network` field: an allow-out list made ONLY of operator-approved destinations (the shared
+    mock API). Anything else, or any other field, drops the whole field: the sandbox then has no network, as before.
+    """
+    if (
+        not approved
+        or not isinstance(net, dict)
+        or not net
+        or set(net) - {"allowOut", "allow_out"}
+    ):
+        return {}
+    try:
+        keys = [k for k in net if k in ("allowOut", "allow_out")]
+        nets = [n for k in keys for n in parse_networks(net[k], k)]
+    except ValueError:
+        return {}
+    if not nets or not all(any(n.subnet_of(a) for a in approved) for n in nets):
+        return {}
+    return {keys[0]: [str(n) for n in nets]}
+
+
 def rewrite_create(
-    obj: dict[str, Any], principal: Principal, allowed_private: tuple[Any, ...] = ()
+    obj: dict[str, Any],
+    principal: Principal,
+    allowed_private: tuple[Any, ...] = (),
+    developer_allow_out: tuple[Any, ...] = (),
 ) -> dict[str, Any]:
     """Apply the request policy to a create body. Returns a new object; raises ValueError on a bad shape."""
     body = dict(obj)
     if principal.role == "developer":
-        body.pop("network", None)
         body.pop("volumeMounts", None)
+        approved = developer_network(body.pop("network", None), developer_allow_out)
+        if approved:
+            body["network"] = approved
     elif "network" in body:
         body["network"] = sanitize_network(body["network"], principal, allowed_private)
     body["allow_internet_access"] = False
@@ -425,7 +469,13 @@ class Gateway:
         max_live_shared: int | None = None,
         evidence: "Upstream | None" = None,
         evidence_token_file: str | None = None,
+        developer_allow_out: tuple[Any, ...] = (),
+        mock: "Upstream | None" = None,
+        mock_token_file: str | None = None,
     ) -> None:
+        self.developer_allow_out = developer_allow_out
+        self.mock = mock
+        self.mock_token_file = mock_token_file
         self.evidence = evidence
         self.evidence_token_file = evidence_token_file
         self.keyring = keyring
@@ -574,6 +624,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._relay_buffered_raw(
                 200, body, "text/plain; version=0.0.4", p.name, started
             )
+        if route.startswith("/mock/"):
+            return self._mock(p, route[len("/mock/") :], body, started)
         if route.startswith("/egress/"):
             return self._egress(p, route[len("/egress/") :], started)
         if route == "/sandboxes" and self.command == "POST":
@@ -584,7 +636,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not isinstance(obj, dict):
                 raise ValueError("body must be an object")
             new_body = json.dumps(
-                rewrite_create(obj, p, gw.allowed_private), separators=(",", ":")
+                rewrite_create(obj, p, gw.allowed_private, gw.developer_allow_out),
+                separators=(",", ":"),
             ).encode()
             ttl = json.loads(new_body)["timeout"]
             rid = gw.ledger.reserve(
@@ -663,6 +716,58 @@ class Handler(http.server.BaseHTTPRequestHandler):
             )
         resp = gw.api.request(self.command, self.path, self._fwd(None), body or None)
         return self._relay_stream(resp, p.name, started)
+
+    def _mock(self, p: Principal, rest: str, body: bytes, started: float) -> None:
+        """The shared mock API's per-run control (`/_control/runs/<run id>[/journal]`) for developers, with the gateway's own control
+        token: a developer never holds it. A run id belongs to whoever installed it first; others get the same 404 as for an unknown run.
+        """
+        gw = self.gateway
+        m = MOCK_CONTROL.match(rest)
+        ok_method = {
+            "PUT": not m or not m.group(2),
+            "GET": bool(m and m.group(2)),
+            "DELETE": bool(m and not m.group(2)),
+        }
+        if not m or not ok_method.get(self.command):
+            return self._send_json(404, {"message": "not found"}, p.name, started)
+        run_id = m.group(1)
+        if p.role != "admin" and not gw.ledger.claim_mock_run(
+            run_id, p.name, claim=self.command == "PUT"
+        ):
+            return self._send_json(404, {"message": "not found"}, p.name, started)
+        if gw.mock is None or not gw.mock_token_file:
+            return self._send_json(
+                503,
+                {"message": "the mock API is not configured on this gateway"},
+                p.name,
+                started,
+            )
+        try:
+            with open(gw.mock_token_file, encoding="utf-8") as fh:
+                token = fh.read().strip()
+        except OSError:
+            return self._send_json(
+                503, {"message": "mock API credential unavailable"}, p.name, started
+            )
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        }
+        resp = gw.mock.request(
+            self.command,
+            f"/_control/runs/{rest[len('_control/runs/') :]}",
+            headers,
+            body or None,
+            timeout=30.0,
+        )
+        data = resp.read()
+        self._relay_buffered_raw(
+            resp.status,
+            data,
+            resp.getheader("Content-Type") or "application/json",
+            p.name,
+            started,
+        )
 
     def _egress(self, p: Principal, sid: str, started: float) -> None:
         """Per-run egress evidence of ONE sandbox, for its owner only (an admin may read any).
@@ -975,7 +1080,15 @@ def _env_list(name: str, default: str) -> list[str]:
 
 def build_from_env() -> Gateway:
     evidence = os.environ.get("CUBE_GW_EVIDENCE_UPSTREAM", "").strip()
+    mock = os.environ.get("CUBE_GW_MOCK_UPSTREAM", "").strip()
     return Gateway(
+        developer_allow_out=tuple(
+            ipaddress.ip_network(c.strip(), strict=False)
+            for c in os.environ.get("CUBE_GW_DEVELOPER_ALLOW_OUT", "").split(",")
+            if c.strip()
+        ),
+        mock=Upstream(mock) if mock else None,
+        mock_token_file=os.environ.get("CUBE_GW_MOCK_TOKEN_FILE") or None,
         evidence=Upstream(evidence) if evidence else None,
         evidence_token_file=os.environ.get("CUBE_GW_EVIDENCE_TOKEN_FILE") or None,
         keyring=Keyring(

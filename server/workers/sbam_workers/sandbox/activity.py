@@ -122,6 +122,15 @@ def limits_for(loop_spec: Mapping[str, Any]) -> SandboxLimits:
         ) from None
 
 
+def mock_control_of(settings: WorkerSettings) -> MockApiClient | None:
+    """The control side of the mock API: MOCK_API_CONTROL_URL when set (local BAM, through the
+    gateway), else MOCK_API_URL."""
+    base = settings.mock_api_control_url or settings.mock_api_url
+    if not base or not settings.mock_control_token:
+        return None
+    return MockApiClient(base, settings.mock_control_token.get_secret_value())
+
+
 def mock_api_of(settings: WorkerSettings) -> MockApi | None:
     if not settings.mock_api_url or not settings.mock_api_ip:
         return None
@@ -429,11 +438,7 @@ class RunSandboxTests:
 def _stage() -> RunSandboxTests:
     settings, sessions = WorkerSettings(), mirror.sessions()  # type: ignore[call-arg]
     storage = make_backend(settings)
-    mock = (
-        MockApiClient(settings.mock_api_url, settings.mock_control_token.get_secret_value())
-        if settings.mock_api_url and settings.mock_control_token
-        else None
-    )
+    mock = mock_control_of(settings)
     return RunSandboxTests(
         SqlSandboxInputs(sessions, storage),
         SqlRunStore(sessions, storage),

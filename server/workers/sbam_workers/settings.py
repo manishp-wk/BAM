@@ -142,6 +142,11 @@ class WorkerSettings(BaseSettings):
     # The mock API (E13.5): tools under test reach it by name; the worker controls it by token.
     mock_api_url: str | None = None
     mock_api_ip: str | None = None  # the address the sandbox may reach (a dedicated one)
+    # Where the worker CONTROLS the mock API when that differs from where the sandbox reaches it:
+    # a developer's local BAM controls the shared mock API through the sandbox gateway
+    # (http://<gateway>:23000/mock, own gateway token as MOCK_CONTROL_TOKEN). Unset: MOCK_API_URL
+    # serves both, as in the hosted stack.
+    mock_api_control_url: str | None = None
     mock_control_token: SecretStr | None = None
     # A VM older than its own timeout plus this is an orphan, and the reaper destroys it
     sandbox_reaper_grace_seconds: int = Field(default=300, ge=60)
