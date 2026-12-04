@@ -49,5 +49,5 @@ description = "Release-manifest evidence: the value is the SHA-256 of a program 
 condition = "AND"
 targetRules = ["generic-api-key"]
 regexTarget = "line"
-paths = ['''^docs/evidence/.*/cubesandbox-release\.json$''']
-regexes = ['''^\s*"[A-Za-z0-9_.-]+": "[0-9a-f]{64}",?$''']
+paths = ['''^docs/evidence/closeout-2026-12-04/host-snapshot/cubesandbox-release\.json$''']
+regexes = ['''^\s*"[A-Za-z0-9_.-]+\.py": "[0-9a-f]{64}",?$''']
