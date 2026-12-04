@@ -40,8 +40,8 @@ case " $* " in
   *" restore "*)
     for a in "$@"; do [[ $a == *:/restore ]] && target="${a%:/restore}"; done
     mkdir -p "$target/data" && cp -R "$FAKE_DIR/set" "$target/data/$SET_ID"; exit 0 ;;
-  *" pg_restore --list"*) cat >/dev/null; echo "; Dumped from database version: ${FAKE_DUMP_PG:-16.4}"
-    exit 0 ;;
+  *" pg_restore --list"*)
+    cat >/dev/null; echo "; Dumped from database version: ${FAKE_DUMP_PG:-16.4}"; exit 0 ;;
   *" postgres --version"*) echo "postgres (PostgreSQL) ${FAKE_TARGET_PG:-16.4}"; exit 0 ;;
   *" pg_restore "*) cat >/dev/null; [[ $* == *" -d ${FAKE_FAIL:-none} "* ]] && exit 1; exit 0 ;;
   *" tar -C /v -xf "*) cat >/dev/null; exit 0 ;;
