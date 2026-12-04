@@ -10,6 +10,15 @@ generation settings and a protected scratch parent. This API does not establish 
 trust properties. Untrusted Compose includes/extends/plugins or settings are not safe
 input. The local Docker executable/system Compose plugin also require trusted provenance.
 
+The caller must also supply the independently approved complete selected-service to
+image-digest inventory from protected release receipts/dependency approval. Never derive
+this inventory from either resolved model. Both baseline and final service sets and
+images must exactly match it; tags, missing/extra services and a hard-coded different
+digest refuse planning. `ReleasePlan.images` supplies build image environment pins but
+does not cover all third-party services or prove their service-to-image bindings. The
+full approval inventory is a separate mandatory input, whose provenance remains a
+controller preflight obligation. No fallback trusts whatever Compose resolves.
+
 Both resolutions use the exact release file order, profiles, project and pinned
 generation `.compose.env`. Explicit environment image pins take precedence over settings;
 the secret directory is the same immutable generation, never `current`. Docker host is

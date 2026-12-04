@@ -4,7 +4,7 @@ import json
 import re
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -68,6 +68,19 @@ def _overlay(
     return {"services": services, "secrets": secrets}
 
 
+def _approved_images(
+    model: dict[str, Any], profiles: tuple[str, ...], approved: Mapping[str, str]
+) -> None:
+    services = selected(model, profiles)
+    if services.keys() != approved.keys() or any(
+        not isinstance(image, str)
+        or re.fullmatch(r"[a-z0-9./_:-]+@sha256:[0-9a-f]{64}", image) is None
+        or services[name].get("image") != image
+        for name, image in approved.items()
+    ):
+        raise ComposePlanError("compose_unapproved_image")
+
+
 def plan_compose(
     release: ReleasePlan,
     *,
@@ -76,6 +89,7 @@ def plan_compose(
     scratch: Path,
     project: str,
     secret_names: set[str],
+    approved_service_images: Mapping[str, str],
     deadline: float,
     cleanup_deadline: float,
     reader_gid: int = 41000,
@@ -140,6 +154,7 @@ def plan_compose(
         argv.extend(("--file", str(release_dir / file)))
     command_error: CommandError | None = None
     try:
+        approved_images = dict(approved_service_images)
         with tempfile.TemporaryDirectory(prefix="sbam-plan-", dir=scratch) as directory:
             root = Path(directory)
             config = root / "docker-config"
@@ -167,6 +182,7 @@ def plan_compose(
                 return object_map(json.loads(result.stdout, object_pairs_hook=unique_object))
 
             baseline = resolve()
+            _approved_images(baseline, release.profiles, approved_images)
             overlay = json.dumps(
                 _overlay(baseline, release.profiles, generation, reader_gid),
                 sort_keys=True,
@@ -179,6 +195,7 @@ def plan_compose(
                 overlay_path.chmod(0o600)
                 overlay_file.write(overlay)
             final = resolve(("--file", str(overlay_path)))
+            _approved_images(final, release.profiles, approved_images)
             consumers = consumer_plan(
                 baseline, final, release.profiles, generation, secret_names, reader_gid
             )

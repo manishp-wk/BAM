@@ -14,6 +14,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts/hosting"))
 planner = importlib.import_module("compose_planner")
 GEN = Path("/run/sbam/v1-" + "a" * 32)
+API_IMAGE = "registry/api@sha256:" + "b" * 64
+PROXY_IMAGE = "registry/proxy@sha256:" + "c" * 64
 
 
 @pytest.fixture
@@ -23,25 +25,25 @@ def setup(tmp_path: Path) -> Any:
         "staging",
         ("core",),
         ("compose/compose.yaml", "compose/compose.deploy.yaml", "compose/compose.staging.yaml"),
-        {"SBAM_API_IMAGE": "registry/api@sha256:" + "b" * 64},
+        {"SBAM_API_IMAGE": API_IMAGE},
     )
     baseline = {
         "services": {
             "api": {
-                "image": "registry/api@sha256:" + "b" * 64,
+                "image": API_IMAGE,
                 "profiles": ["core"],
                 "mem_limit": 512,
                 "secrets": [{"source": "key", "target": "key"}],
                 "restart": "always",
             },
-            "proxy": {"image": "proxy", "profiles": ["core"], "restart": "always"},
+            "proxy": {"image": PROXY_IMAGE, "profiles": ["core"], "restart": "always"},
         },
         "secrets": {"key": {"file": "/old/key"}},
     }
     return release, baseline, tmp_path
 
 
-def invoke(setup: Any, *, mutate: Any = None, runner: Any = None) -> Any:
+def invoke(setup: Any, *, mutate: Any = None, runner: Any = None, approved: Any = None) -> Any:
     release, baseline, scratch = setup
     calls: list[Any] = []
 
@@ -68,6 +70,9 @@ def invoke(setup: Any, *, mutate: Any = None, runner: Any = None) -> Any:
         scratch=scratch,
         project="sbam",
         secret_names={"key"},
+        approved_service_images=(
+            {"api": API_IMAGE, "proxy": PROXY_IMAGE} if approved is None else approved
+        ),
         deadline=now + 2,
         cleanup_deadline=now + 3,
         runner=fake if runner is None else runner,
@@ -124,6 +129,28 @@ def test_plan_t02_conflicting_budget_refused(setup: Any) -> None:
     setup[1]["services"]["api"]["deploy"] = {"resources": {"limits": {"memory": 768}}}
     with pytest.raises(planner.ComposePlanError, match=r"^compose_planning_failed$"):
         invoke(setup)
+
+
+@pytest.mark.parametrize("image", ["foreign:latest", "foreign@sha256:" + "d" * 64])
+def test_plan_t01_hardcoded_baseline_image_refused(setup: Any, image: str) -> None:
+    setup[1]["services"]["api"]["image"] = image
+    with pytest.raises(planner.ComposePlanError, match=r"^compose_planning_failed$"):
+        invoke(setup)
+
+
+@pytest.mark.parametrize(
+    "approved",
+    [
+        {},
+        {"api": API_IMAGE},
+        {"api": API_IMAGE, "proxy": PROXY_IMAGE, "extra": PROXY_IMAGE},
+        {"api": API_IMAGE, "proxy": "proxy:latest"},
+        {"api": API_IMAGE, "proxy": API_IMAGE},
+    ],
+)
+def test_plan_t01_approval_inventory_exact(setup: Any, approved: Any) -> None:
+    with pytest.raises(planner.ComposePlanError, match=r"^compose_planning_failed$"):
+        invoke(setup, approved=approved)
 
 
 @pytest.mark.parametrize("fault", ["image", "service", "mount", "group", "swap", "config"])
