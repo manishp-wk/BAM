@@ -122,7 +122,7 @@ drill() {
   local set_args="${*:-}"
   vm "cat > ~/rundrill.sh <<'EOS'
 cd ~/bundle
-env DRILL_FORBIDDEN_HOSTS=\"$FORBID\" SMOKE_URLS=https://portal.rehearsal.test/ SMOKE_CACERT=/home/deploy/rehearsal-ca/root.crt BACKUP_HOST=10.0.2.100:8000 BACKUP_USER=sbam-dev BACKUP_CACERT=/etc/sbam/backup-ca.pem SBAM_SECRETS_DIR=/etc/sbam/secrets ${DRILL_ENV_EXTRA:-} sudo -E bash scripts/restore-drill.sh --env-file ~/drill.env --release ~/release.env --bundle ~/bundle $set_args > ~/drill.log 2>&1
+env DRILL_FORBIDDEN_HOSTS=\"$FORBID\" SMOKE_URLS=${SMOKE_URLS:-https://portal.rehearsal.test/api/health} SMOKE_CACERT=/home/deploy/rehearsal-ca/root.crt BACKUP_HOST=10.0.2.100:8000 BACKUP_USER=sbam-dev BACKUP_CACERT=/etc/sbam/backup-ca.pem SBAM_SECRETS_DIR=/etc/sbam/secrets ${DRILL_ENV_EXTRA:-} sudo -E bash scripts/restore-drill.sh --env-file ~/drill.env --release ~/release.env --bundle ~/bundle $set_args > ~/drill.log 2>&1
 echo \$? > ~/drill.rc
 EOS
 rm -f ~/drill.rc"
