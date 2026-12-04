@@ -432,6 +432,39 @@ def test_e13_2_cancellation_mid_run_still_destroys_the_vm() -> None:
     assert backend.destroyed == ["vm-1"]
 
 
+@pytest.mark.parametrize("cancel_count", [1, 2])
+def test_e13_2_cancellation_waits_for_vm_id_recording(cancel_count: int) -> None:
+    backend = FakeBackend()
+
+    async def scenario() -> None:
+        started, release = asyncio.Event(), asyncio.Event()
+        recorded: list[str] = []
+
+        async def record(vm_id: str) -> None:
+            started.set()
+            await release.wait()
+            recorded.append(vm_id)
+
+        task = asyncio.create_task(_run(backend, on_created=record))
+        await started.wait()
+        try:
+            for _ in range(cancel_count):
+                task.cancel()
+                for _ in range(5):
+                    await asyncio.sleep(0)
+            assert not task.done()
+            assert backend.destroyed == []
+        finally:
+            release.set()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        assert recorded == ["vm-1"]
+        assert backend.destroyed == ["vm-1"]
+        assert "exec" not in backend.calls
+
+    asyncio.run(scenario())
+
+
 def run_it(backend: FakeBackend, run_input: RunInput) -> Any:
     return asyncio.run(_run(backend, run_input))
 

@@ -269,11 +269,24 @@ async def execute(
 
 async def _announce(on_created: VmCreated, vm_id: str) -> None:
     """A callback that fails must not cost the run its VM: it is inside the `try` that destroys it,
-    and its own failure is only logged (the id is also in the result)."""
-    try:
-        await on_created(vm_id)
-    except Exception:
-        log.warning("recording the VM id failed", extra={"vm_id": vm_id})
+    and its own failure is only logged (the id is also in the result). Cancellation
+    drains the callback first: its database thread must finish before the activity
+    freezes the run, otherwise the VM identity can be lost."""
+    recording = asyncio.ensure_future(on_created(vm_id))
+    cancelled = False
+    while True:
+        try:
+            await asyncio.shield(recording)
+            break
+        except asyncio.CancelledError:
+            cancelled = True
+            if recording.cancelled():
+                break
+        except Exception:
+            log.warning("recording the VM id failed", extra={"vm_id": vm_id})
+            break
+    if cancelled:
+        raise asyncio.CancelledError
 
 
 def _parsed_cases(raw: bytes | None) -> list[Any]:
