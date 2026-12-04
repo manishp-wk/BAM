@@ -325,8 +325,17 @@ test("e6_5_t04 a template heading cannot be deleted; its content stays editable"
   await page.keyboard.press("Backspace");
   await expect(heading).toHaveText("Scope");
   await expect(page.getByText("Unsaved changes")).toHaveCount(0);
-  await page.getByText("OTP sign-in with device limits").click();
-  await page.keyboard.press("End");
+  const editable = page.getByText("OTP sign-in with device limits", { exact: true });
+  await editable.click();
+  // End is a visual-line boundary and can land mid-sentence after text wraps.
+  await editable.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    range.collapse(false);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  });
   await page.keyboard.type(" edited");
   await expect(editor(page)).toContainText("OTP sign-in with device limits edited");
 });

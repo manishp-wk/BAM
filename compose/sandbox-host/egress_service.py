@@ -260,8 +260,17 @@ class Tracker:
             time.sleep(0.2)
         self.settle(self.clock())
         with self.lock:
+            # Capture can fail while settle waits. Recheck under the same lock used to
+            # assemble the response; a pre-wait health snapshot cannot certify coverage.
+            if self.up_since is None or self.unparsed:
+                return 503, "capture failed while preparing evidence"
+            if self.up_since != up_since:
+                return 409, "capture was interrupted while preparing evidence"
+            events = self.flows.get(vm_id, [])
+            if len(events) > MAX_EVENTS_PER_VM:
+                return 503, "capture exceeds the evidence response limit"
             out = []
-            for f in self.flows.get(vm_id, [])[:MAX_EVENTS_PER_VM]:
+            for f in events:
                 out.append(
                     {
                         "vm_id": vm_id,

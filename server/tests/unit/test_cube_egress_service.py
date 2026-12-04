@@ -239,3 +239,35 @@ def test_wg14_t13_an_unreadable_ipv4_line_fails_every_answer_closed() -> None:
     assert tr.evidence(VM_A, clock.t)[0] == 200
     tr.unparsed += 1  # what start_streams does for an "ethertype IPv4" line parse_packet rejects
     assert tr.evidence(VM_A, clock.t)[0] == 503
+
+
+def test_wg14_t14_evidence_overflow_cannot_hide_a_blocked_event() -> None:
+    tr, clock = make()
+    tr.vmm_line(VMM_A, clock.t)
+    tr.flows[VM_A] = [
+        es.Flow(VM_A, clock.t, "192.0.2.1", 443, "tcp", "ALLOW", "FORWARDED")
+        for _ in range(es.MAX_EVENTS_PER_VM)
+    ] + [es.Flow(VM_A, clock.t, "192.0.2.2", 443, "tcp", "BLOCK", "NOT_FORWARDED")]
+    clock.t += 5
+    assert tr.evidence(VM_A, clock.t)[0] == 503
+
+
+@pytest.mark.parametrize("fault", ["disconnect", "reconnect", "unparsed"])
+def test_wg14_t15_capture_fault_during_settle_refuses_evidence(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    tr, clock = make()
+    tr.vmm_line(VMM_A, clock.t)
+    clock.t += 5
+
+    def settle(_now: float) -> int:
+        if fault == "unparsed":
+            tr.unparsed += 1
+        else:
+            tr.streams(False, False)
+            if fault == "reconnect":
+                tr.streams(True, True)
+        return 0
+
+    monkeypatch.setattr(tr, "settle", settle)
+    assert tr.evidence(VM_A, clock.t)[0] in (409, 503)
