@@ -1,0 +1,14 @@
+# A developer's LOCAL BAM on the SHARED CubeSandbox host (docs/runbooks/local-bam-on-shared-cubesandbox.md, ADR 0056). Load it after the
+# core files; the values (gateway address, your token, evidence URL, mock API, template channel) come from compose/.env:
+#   docker compose -f compose.yaml -f compose.override.yaml -f compose.sandbox-shared.yaml -p sbam up -d
+#
+# What it does: sets SANDBOX_MODE=CUBESANDBOX (the same certifying code path hosted BAM runs) and gives worker-test a route to the
+# gateway (the core worker sits on an internal network with no way out). Evidence comes from the gateway, owner-scoped: there is no
+# placeholder evidence file here, so a run either has real per-run egress evidence or ends in an infrastructure error.
+# Nothing in this file is a secret. Results of a local BAM are YOUR database's records, never hosted BAM's certification records.
+services:
+  worker-test:
+    networks: [sbam_internal, sbam_edge]
+    environment:
+      SANDBOX_MODE: CUBESANDBOX
+      SANDBOX_EGRESS_LOG_PATH: ""
