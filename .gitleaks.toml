@@ -32,11 +32,22 @@ regexTarget = "line"
 # 3. `*dev1:`: the documented dev-only SECRETS_KEYS sample (key id `dev1`), never a deployed value.
 # 4. a browser-storage key name (`*_KEY = "sbam-<words>-v<n>"`, #1300): a versioned name, not a secret. Anchored to the
 #    whole quoted value, so a random value on a `*_KEY` line is still a finding.
-regexes = ['''change-me-''', '''PLACEHOLDER''', '''dev1:''', '''_KEY[ \t]*=[ \t]*["']sbam(?:-[a-z]+)+-v[0-9]+["']''']
-# 5. Test fixtures and audit proofs of concept: values there are fake on purpose.
+# 5. an env assignment whose whole value is the absolute PATH of a file (`CUBE_GW_KEYS=/srv/data/cubesandbox/secrets/keys.json`): it names where
+#    a secret lives, it is not one. Anchored to the whole line and to the directories the infrastructure uses; a random value on a `*_KEY`
+#    line is still a finding.
+regexes = ['''change-me-''', '''PLACEHOLDER''', '''dev1:''', '''_KEY[ \t]*=[ \t]*["']sbam(?:-[a-z]+)+-v[0-9]+["']''', '''(?m)^[+ \t]*#?[A-Z][A-Z0-9_]*[ \t]*=[ \t]*/(?:srv|etc|run|opt|var)/[A-Za-z0-9._/-]+[ \t]*\r?$''']
+# 6. Test fixtures and audit proofs of concept: values there are fake on purpose.
 paths = ['''^server/tests/''', '''^docs/audit/poc/''', '''^client/e2e/''']
 
 [[allowlists]]
 description = "Sample-project master lists (#1300): the `key` field is a master-entry id such as OR-MC-POLICY-01, not a secret"
 targetRules = ["generic-api-key"]
 paths = ['''^SBAM_Sample_Projects/.*/masters\.jsonl$''']
+
+[[allowlists]]
+description = "Release-manifest evidence: the value is the SHA-256 of a program file, a digest and not an API key"
+condition = "AND"
+targetRules = ["generic-api-key"]
+regexTarget = "line"
+paths = ['''^docs/evidence/closeout-2026-12-04/host-snapshot/cubesandbox-release\.json$''']
+regexes = ['''^\s*"[A-Za-z0-9_.-]+\.py": "[0-9a-f]{64}",?$''']
