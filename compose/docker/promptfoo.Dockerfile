@@ -5,7 +5,7 @@
 # only through `openai:chat:` against Bifrost), copy the pruned tree into a clean runtime.
 
 # --- build: install and prune ------------------------------------------------------------------
-FROM node:22.23-slim@sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392 AS build
+FROM node:26.13-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS build
 ENV NPM_CONFIG_UPDATE_NOTIFIER=false
 # Lazily imported by promptfoo, so removable: the Codex CLI (`@openai`, not the `openai` chat client
 # the grader uses), Azure, Bedrock (`@aws-sdk`/`@smithy`), fal.ai and the SQL parser. `@anthropic-ai`
@@ -21,7 +21,7 @@ RUN npm install --global --no-audit --no-fund promptfoo@0.124.0 \
  && cp -r "$NM/cross-spawn" "$NM/@opencode-ai/sdk/node_modules/cross-spawn"
 
 # --- runtime -----------------------------------------------------------------------------------
-FROM node:22.23-slim@sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392
+FROM node:26.13-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5
 LABEL org.opencontainers.image.source="https://github.com/solutionsDigibull/BAM" \
       org.opencontainers.image.vendor="Digibull" \
       org.opencontainers.image.title="sbam-promptfoo"
