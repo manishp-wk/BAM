@@ -8,6 +8,7 @@
 # Order matters: the secure volume is opened by a person (digibull-unlock-secure), so before that step the vault/stack checks are
 # expected to fail closed; run with --after-unlock once it has been done. Read-only: it starts and changes nothing.
 set -uo pipefail
+VAULT_MOUNT="${VAULT_MOUNT:-/srv/sbam-secure}"; BASELINE_CHECK="${BASELINE_CHECK:-/home/admin/digibull-infra/scripts/post-reboot-check.sh}"  # per-host, from the environment
 after=0; [ "${1:-}" = "--after-unlock" ] && after=1
 fails=0; n=0; warns=0
 check() { local d="$1"; shift; n=$((n + 1)); if out="$("$@" 2>&1)"; then printf 'PASS  %s\n' "$d"; else printf 'FAIL  %s\n' "$d"; printf '%s\n' "$out" | tail -3 | sed 's/^/        /'; fails=$((fails + 1)); fi; }
@@ -15,7 +16,7 @@ note() { printf 'NOTE  %s\n' "$*"; warns=$((warns + 1)); }
 active() { for u in "$@"; do systemctl is-active --quiet "$u" || { echo "$u is not active"; return 1; }; done; }
 
 echo "== host (digibull-infra post-reboot-check, if installed)"
-[ -x /home/admin/digibull-infra/scripts/post-reboot-check.sh ] && check "host baseline check" /home/admin/digibull-infra/scripts/post-reboot-check.sh || note "digibull-infra/scripts/post-reboot-check.sh not found: baseline skipped"
+[ -x "$BASELINE_CHECK" ] && check "host baseline check" "$BASELINE_CHECK" || note "digibull-infra/scripts/post-reboot-check.sh not found: baseline skipped"
 
 echo "== remote administration and network"
 check "ssh, tailscale, wireguard, firewall, docker, NetworkManager active" active ssh tailscaled wg-quick@wg0 nftables docker NetworkManager
@@ -24,12 +25,12 @@ check "WireGuard hub handshake within 3 minutes" bash -c 'sudo -n wg show wg0 la
 
 echo "== secure volume and vault (manual unlock)"
 if [ "$after" = 1 ]; then
-  check "LUKS volume open and mounted" findmnt -rn /srv/sbam-secure
+  check "LUKS volume open and mounted" findmnt -rn "$VAULT_MOUNT"
   check "OpenBao unsealed and active (health 200)" bash -c 'test "$(curl -s -m 5 -o /dev/null -w "%{http_code}" http://127.0.0.1:8200/v1/sys/health)" = 200'
   check "bam-vault active" active bam-vault
 else
-  findmnt -rn /srv/sbam-secure >/dev/null && note "secure volume already mounted" || note "secure volume is locked, as designed: run  sudo digibull-unlock-secure  then re-run with --after-unlock"
-  check "locked state fails closed: OpenBao container is not running against an empty directory" bash -c 'findmnt -rn /srv/sbam-secure >/dev/null || test "$(docker inspect -f "{{.State.Running}}" bam-openbao 2>/dev/null || echo false)" = false'
+  findmnt -rn "$VAULT_MOUNT" >/dev/null && note "secure volume already mounted" || note "secure volume is locked, as designed: run  sudo digibull-unlock-secure  then re-run with --after-unlock"
+  check "locked state fails closed: OpenBao container is not running against an empty directory" bash -c 'findmnt -rn "$1" >/dev/null || test "$(docker inspect -f "{{.State.Running}}" bam-openbao 2>/dev/null || echo false)" = false' _ "$VAULT_MOUNT"
 fi
 
 echo "== BAM stack"

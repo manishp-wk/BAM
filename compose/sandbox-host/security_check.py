@@ -110,7 +110,8 @@ def main() -> int:
             check(f"developer asking for {label}: still no internet", r.exit_code != 0)
         finally:
             x.kill()
-    for cidr in ("10.0.0.0/8", "172.20.3.1/32", "100.114.192.63/32", "169.254.169.254/32", "0.0.0.0/0"):
+    extra = os.environ.get("CUBE_SEC_EXTRA_CIDRS", "").split()  # this host's other private addresses (bridge, tailnet), from the env file
+    for cidr in ("10.0.0.0/8", f"{HOST}/32", *extra, "169.254.169.254/32", "0.0.0.0/0"):
         try:
             y = cs.Sandbox.create(ALIAS, timeout=30, network={"allow_out": [cidr]}, config=cfg(bam))
             y.kill()
