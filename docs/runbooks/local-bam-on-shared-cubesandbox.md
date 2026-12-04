@@ -31,7 +31,7 @@ Decision and gaps closed: [ADR 0056](../adr/0056-local-bam-on-shared-cubesandbox
    MOCK_API_URL=http://sbam-mock-api:8090       MOCK_API_IP=<mock address from the message>
    MOCK_API_CONTROL_URL=http://<gateway>:23000/mock   MOCK_CONTROL_TOKEN=<your token>
    ```
-3. Load the runtime registry digest the host runs (same as hosted: `make runtime-registry` builds `skill-runtime`; its digest must equal the host's; the template alias is derived from it) and start the stack with the overlay:
+3. Run `scripts/local-bam-preflight.sh` (read-only; exit 0 means the gateway, your token, evidence, mock control, the data plane port and Docker are all in order). Then load the runtime registry digest the host runs (same as hosted: `make runtime-registry` builds `skill-runtime`; its digest must equal the host's; the template alias is derived from it) and start the stack with the overlay:
    `docker compose -f compose/compose.yaml -f compose/compose.override.yaml -f compose/compose.sandbox-shared.yaml -p sbam up -d`
 4. Use BAM normally: create a project, upload sources, run the pipeline; when a Sub-Skill reaches the test stage its worker creates a VM on the shared host, runs the cases, reads **your** evidence through the gateway, and the UI shows the result. Nothing in the UI changes.
 

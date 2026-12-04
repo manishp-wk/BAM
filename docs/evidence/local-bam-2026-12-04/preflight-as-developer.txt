@@ -1,0 +1,12 @@
+PASS  SANDBOX_MODE=CUBESANDBOX
+PASS  evidence token = your gateway token (one credential)
+PASS  mock control token = your gateway token
+PASS  gateway answers and refuses a call without a token (401)
+PASS  your token is accepted
+PASS  data plane port 100.114.192.63:23080 is open
+PASS  evidence route is served to you (an id that is not yours is a 404)
+PASS  mock control is served to you (a run that is not yours is a 404)
+PASS  MOCK_API_IP set
+NOTE  no template channel: you use hosted BAM's runtime (right unless your branch changes harness/contracts/worker)
+PASS  Docker is running
+preflight: OK
