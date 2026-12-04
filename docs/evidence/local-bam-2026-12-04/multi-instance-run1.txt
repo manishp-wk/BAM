@@ -1,0 +1,19 @@
+                except SandboxInfraError:
+        """Run one blocking SDK call. Anything the sandbox side did wrong is `SandboxInfraError`."""
+        except SandboxInfraError:
+        except TimeoutError:
+            raise SandboxInfraError(
+        except sdk.TemplateNotFoundError:
+            raise SandboxInfraError(
+        except sdk.SandboxNotFoundError:
+            raise SandboxInfraError(reason, "the sandbox is gone") from None
+        except sdk.CubeSandboxError as exc:
+>           raise SandboxInfraError(
+E           sbam_workers.sandbox.backend.SandboxInfraError: VM_CREATE_FAILED: the sandbox host answered 429
+workers/sbam_workers/sandbox/cube_backend.py:135: SandboxInfraError
+PASSED tests/integration/test_local_bam_shared_cubesandbox.py::test_three_workers_run_together_each_in_its_own_template_with_its_own_evidence
+PASSED tests/integration/test_local_bam_shared_cubesandbox.py::test_a_developer_cannot_read_anothers_or_hosted_evidence
+PASSED tests/integration/test_local_bam_shared_cubesandbox.py::test_quotas_hold_per_developer_and_the_shared_pool_never_takes_hosteds_reserve
+PASSED tests/integration/test_local_bam_shared_cubesandbox.py::test_cancelling_a_run_frees_the_slot_and_the_vm
+FAILED tests/integration/test_local_bam_shared_cubesandbox.py::test_an_abandoned_vm_is_cleaned_up_by_its_ttl_and_the_workers_keep_working
+1 failed, 4 passed, 1 warning in 213.97s (0:03:33)
