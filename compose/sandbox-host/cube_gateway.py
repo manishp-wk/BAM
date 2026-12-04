@@ -21,7 +21,7 @@ logged; the access log has the principal, method, path and status only.
 Environment (all have safe defaults, see ops/cubesandbox/cubesandbox.env.example):
   CUBE_GW_KEYS, CUBE_GW_DB, CUBE_GW_API_UPSTREAM, CUBE_GW_PROXY_UPSTREAM, CUBE_GW_API_LISTEN,
   CUBE_GW_PROXY_LISTEN, CUBE_SANDBOX_DOMAIN, CUBE_GW_MAX_LIVE_TOTAL, CUBE_GW_MAX_LIVE_SHARED,
-  CUBE_GW_ALLOWED_PRIVATE, CUBE_GW_RECONCILE_GRACE_S
+  CUBE_GW_ALLOWED_PRIVATE, CUBE_GW_RECONCILE_GRACE_S, CUBE_GW_API_TLS_LISTEN, CUBE_GW_TLS_CERT, CUBE_GW_TLS_KEY
 """
 
 from __future__ import annotations
@@ -35,6 +35,7 @@ import json
 import os
 import re
 import socket
+import ssl
 import sqlite3
 import sys
 import threading
@@ -145,7 +146,8 @@ class Keyring:
 
     def _refresh(self) -> None:
         """Pick up `cube_keys.py add/revoke` without a restart: the keys file is replaced atomically, so a
-        changed (mtime, inode) means a new set. A file that cannot be read keeps the last good set."""
+        changed (mtime, inode) means a new set. A file that cannot be read keeps the last good set.
+        """
         try:
             st = os.stat(self._path)
             if (st.st_mtime, st.st_ino) == self._stamp:
@@ -309,7 +311,8 @@ class Upstream:
 
 def forward_headers(incoming: dict[str, str], host: str | None) -> dict[str, str]:
     """Headers for the upstream request. Our own credential never goes upstream, but an `Authorization:
-    Basic` header does: envd takes the run-as user from it, and dropping it runs the command as root."""
+    Basic` header does: envd takes the run-as user from it, and dropping it runs the command as root.
+    """
     out: dict[str, str] = {}
     for k, v in incoming.items():
         lk = k.lower()
@@ -446,7 +449,9 @@ def render_metrics(gateway: Gateway, now: float) -> str:
     out.append("# TYPE cube_gateway_requests_total counter")
     with _COUNTS_LOCK:
         for (plane, klass), n in sorted(_COUNTS.items()):
-            out.append(f'cube_gateway_requests_total{{plane="{plane}",status="{klass}"}} {n}')
+            out.append(
+                f'cube_gateway_requests_total{{plane="{plane}",status="{klass}"}} {n}'
+            )
     return "\n".join(out) + "\n"
 
 
@@ -473,6 +478,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
     server_version = "cube-gateway"
     gateway: Gateway
     mode: str  # "api" or "proxy"
+
+    def setup(self) -> None:
+        # A TLS listener hands over a socket whose handshake has not happened yet: do it here, in the connection's own thread
+        # and under a deadline, so one stalled client cannot hold up the accept loop.
+        if isinstance(self.request, ssl.SSLSocket):
+            self.request.settimeout(10)
+            self.request.do_handshake()
+            self.request.settimeout(None)
+        super().setup()
 
     def log_message(
         self, fmt: str, *args: Any
@@ -525,17 +539,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
     # ---- control plane -----------------------------------------------------------------------------
     def _api(self, p: Principal, body: bytes, started: float) -> None:
         gw = self.gateway
-        path = self.path.split("?", 1)[0]  # forwarded as the caller sent it, including any query
+        path = self.path.split("?", 1)[
+            0
+        ]  # forwarded as the caller sent it, including any query
         if p.role != "admin" and (
             "%" in path or ";" in path or "//" in path or "/." in path or "\\" in path
         ):
             # Routing here is on the raw path; refuse every spelling the upstream could decode differently.
             return self._send_json(400, {"message": "malformed path"}, p.name, started)
-        route = path[3:] if path.startswith("/v2/") else path  # /v2/sandboxes... follows the v1 policy
+        route = (
+            path[3:] if path.startswith("/v2/") else path
+        )  # /v2/sandboxes... follows the v1 policy
         now = time.time()
         if route == "/metrics" and self.command == "GET" and p.role == "admin":
             body = render_metrics(gw, now).encode()
-            return self._relay_buffered_raw(200, body, "text/plain; version=0.0.4", p.name, started)
+            return self._relay_buffered_raw(
+                200, body, "text/plain; version=0.0.4", p.name, started
+            )
         if route == "/sandboxes" and self.command == "POST":
             try:
                 obj = json.loads(body or b"{}")
@@ -611,7 +631,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     body = self._sanitize_network_update(body, p)
                 except ValueError as exc:
                     return self._send_json(400, {"message": str(exc)}, p.name, started)
-            resp = gw.api.request(self.command, self.path, self._fwd(None), body or None)
+            resp = gw.api.request(
+                self.command, self.path, self._fwd(None), body or None
+            )
             if self.command == "DELETE" and resp.status in (200, 204, 404):
                 gw.ledger.mark_deleted(sid, now)
             return self._relay_stream(resp, p.name, started)
@@ -757,7 +779,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
-    request_queue_size = 128  # the default of 5 drops connections under concurrent clients
+    request_queue_size = (
+        128  # the default of 5 drops connections under concurrent clients
+    )
 
     def server_bind(self) -> None:
         try:
@@ -767,8 +791,37 @@ class Server(http.server.ThreadingHTTPServer):
         super().server_bind()
 
 
+class TLSServer(Server):
+    """The same server behind TLS (control plane only: the SDK's data-plane calls are plain `http://`, see ADR 0054)."""
+
+    tls: ssl.SSLContext
+
+    def get_request(self) -> tuple[Any, Any]:
+        conn, addr = super().get_request()
+        return (
+            self.tls.wrap_socket(conn, server_side=True, do_handshake_on_connect=False),
+            addr,
+        )
+
+    def handle_error(
+        self, request: Any, client_address: Any
+    ) -> None:  # a failed handshake is not a server error
+        return
+
+
+def tls_context(cert: str, key: str) -> ssl.SSLContext:
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.load_cert_chain(cert, key)
+    return ctx
+
+
 def make_servers(
-    gw: Gateway, api_listen: list[str], proxy_listen: list[str]
+    gw: Gateway,
+    api_listen: list[str],
+    proxy_listen: list[str],
+    api_tls_listen: list[str] | None = None,
+    tls: ssl.SSLContext | None = None,
 ) -> list[Server]:
     def handler_for(mode: str) -> type[Handler]:
         return type(f"{mode.title()}Handler", (Handler,), {"gateway": gw, "mode": mode})
@@ -778,6 +831,17 @@ def make_servers(
         for addr in listen:
             host, _, port = addr.rpartition(":")
             servers.append(Server((host, int(port)), handler_for(mode)))
+    for addr in (
+        api_tls_listen or []
+    ):  # the control plane again, over TLS, beside the plain listeners
+        if tls is None:
+            raise ValueError(
+                "CUBE_GW_API_TLS_LISTEN needs CUBE_GW_TLS_CERT and CUBE_GW_TLS_KEY"
+            )
+        host, _, port = addr.rpartition(":")
+        server = TLSServer((host, int(port)), handler_for("api"))
+        server.tls = tls
+        servers.append(server)
     return servers
 
 
@@ -848,9 +912,11 @@ def build_from_env() -> Gateway:
         proxy=Upstream(os.environ.get("CUBE_GW_PROXY_UPSTREAM", "127.0.0.1:28080")),
         domain=os.environ.get("CUBE_SANDBOX_DOMAIN", "cube.app"),
         max_live_total=int(os.environ.get("CUBE_GW_MAX_LIVE_TOTAL", "8")),
-        max_live_shared=int(os.environ["CUBE_GW_MAX_LIVE_SHARED"])
-        if os.environ.get("CUBE_GW_MAX_LIVE_SHARED")
-        else None,
+        max_live_shared=(
+            int(os.environ["CUBE_GW_MAX_LIVE_SHARED"])
+            if os.environ.get("CUBE_GW_MAX_LIVE_SHARED")
+            else None
+        ),
         allowed_private=tuple(
             ipaddress.ip_network(c.strip(), strict=False)
             for c in os.environ.get("CUBE_GW_ALLOWED_PRIVATE", "").split(",")
@@ -873,6 +939,12 @@ def main(argv: list[str]) -> int:
         gw,
         _env_list("CUBE_GW_API_LISTEN", "127.0.0.1:23000"),
         _env_list("CUBE_GW_PROXY_LISTEN", "127.0.0.1:23080"),
+        _env_list("CUBE_GW_API_TLS_LISTEN", ""),
+        (
+            tls_context(os.environ["CUBE_GW_TLS_CERT"], os.environ["CUBE_GW_TLS_KEY"])
+            if os.environ.get("CUBE_GW_TLS_CERT")
+            else None
+        ),
     )
     threads = [threading.Thread(target=s.serve_forever, daemon=True) for s in servers]
     for t in threads:

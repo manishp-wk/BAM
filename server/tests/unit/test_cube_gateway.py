@@ -452,7 +452,13 @@ def test_gw_reconcile_leaves_a_create_in_flight_alone(stack: Stack) -> None:
 
 def test_gw_basic_authorization_reaches_the_upstream_but_our_bearer_does_not() -> None:
     sent = gw.forward_headers(
-        {"Authorization": "Basic c2JhbTo=", "X-API-Key": "k", "Host": "h", "Accept": "x"}, "up"
+        {
+            "Authorization": "Basic c2JhbTo=",
+            "X-API-Key": "k",
+            "Host": "h",
+            "Accept": "x",
+        },
+        "up",
     )
     assert sent == {"Authorization": "Basic c2JhbTo=", "Accept": "x", "Host": "up"}
     assert "Authorization" not in gw.forward_headers({"Authorization": "Bearer cbk_x"}, None)
@@ -495,8 +501,14 @@ def test_gw_service_allow_out_cannot_open_private_or_host_ranges(stack: Stack, c
     assert status == 400 and not stack.cube.requests
 
 
-def test_gw_service_cannot_pass_l7_rules_or_unknown_network_fields(stack: Stack) -> None:
-    nets: list[dict[str, Any]] = [{"rules": []}, {"allowPublicTraffic": True}, {"surprise": 1}]
+def test_gw_service_cannot_pass_l7_rules_or_unknown_network_fields(
+    stack: Stack,
+) -> None:
+    nets: list[dict[str, Any]] = [
+        {"rules": []},
+        {"allowPublicTraffic": True},
+        {"surprise": 1},
+    ]
     for net in nets:
         status, _ = stack.api(
             "POST", "/sandboxes", "bam", {"templateID": "sbam-rt-x", "network": net}
@@ -518,7 +530,9 @@ def test_gw_operator_listed_private_exception_is_honoured(stack: Stack) -> None:
     assert status == 400
 
 
-def test_gw_service_network_update_is_sanitised_and_never_opens_internet(stack: Stack) -> None:
+def test_gw_service_network_update_is_sanitised_and_never_opens_internet(
+    stack: Stack,
+) -> None:
     sid = stack.create("bam")
     status, _ = stack.api(
         "PUT",
@@ -528,7 +542,10 @@ def test_gw_service_network_update_is_sanitised_and_never_opens_internet(stack: 
     )
     assert status < 300
     body = stack.cube.requests[-1][3]
-    assert json.loads(body) == {"allowOut": ["203.0.113.7/32"], "allowInternetAccess": False}
+    assert json.loads(body) == {
+        "allowOut": ["203.0.113.7/32"],
+        "allowInternetAccess": False,
+    }
     assert (
         stack.api("PUT", f"/sandboxes/{sid}/network", "bam", {"allowOut": ["10.0.0.0/8"]})[0] == 400
     )
@@ -540,7 +557,15 @@ def test_gw_admin_network_policy_is_not_restricted(stack: Stack) -> None:
 
 
 @pytest.mark.parametrize(
-    "suffix", ["/%6eetwork", "/./network", "//network", "/network;x", "/..%2fnetwork", "\\network"]
+    "suffix",
+    [
+        "/%6eetwork",
+        "/./network",
+        "//network",
+        "/network;x",
+        "/..%2fnetwork",
+        "\\network",
+    ],
 )
 def test_gw_developer_cannot_smuggle_a_forbidden_path_by_encoding(
     stack: Stack, suffix: str
@@ -599,7 +624,9 @@ def test_gw_a_corrupt_keys_file_keeps_the_last_good_set(stack: Stack) -> None:
     assert stack.api("GET", "/sandboxes", "alice")[0] == 200
 
 
-def test_gw_metrics_are_admin_only_and_count_live_sandboxes_and_requests(stack: Stack) -> None:
+def test_gw_metrics_are_admin_only_and_count_live_sandboxes_and_requests(
+    stack: Stack,
+) -> None:
     stack.create("alice")
     stack.api("GET", "/sandboxes", None)  # a 401
     assert stack.api("GET", "/metrics", "alice")[0] == 403
@@ -609,3 +636,112 @@ def test_gw_metrics_are_admin_only_and_count_live_sandboxes_and_requests(stack: 
     assert 'cube_gateway_sandboxes_live_by_owner{owner="alice"} 1' in text
     assert "cube_gateway_capacity_total 5" in text
     assert 'cube_gateway_requests_total{plane="api",status="4xx"}' in text
+
+
+# ---- control-plane TLS ---------------------------------------------------------------------
+def _self_signed(tmp_path: Path) -> tuple[str, str]:
+    import datetime
+    import ipaddress
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.x509.oid import NameOID
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "gateway.test")])
+    now = datetime.datetime.now(datetime.UTC)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(days=1))
+        .not_valid_after(now + datetime.timedelta(days=1))
+        .add_extension(
+            x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]),
+            critical=False,
+        )
+        .sign(key, hashes.SHA256())
+    )
+    cert_path, key_path = tmp_path / "cert.pem", tmp_path / "key.pem"
+    cert_path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    key_path.write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.TraditionalOpenSSL,
+            serialization.NoEncryption(),
+        )
+    )
+    return str(cert_path), str(key_path)
+
+
+def test_gw_tls_control_plane_serves_over_tls_and_refuses_plain_http(
+    stack: Stack, tmp_path: Path
+) -> None:
+    import ssl as _ssl
+
+    cert, key = _self_signed(tmp_path)
+    servers = gw.make_servers(stack.gateway, [], [], ["127.0.0.1:0"], gw.tls_context(cert, key))
+    for s in servers:
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+    port = servers[0].server_address[1]
+    try:
+        ctx = _ssl.create_default_context(cafile=cert)
+        conn = http.client.HTTPSConnection("127.0.0.1", port, timeout=10, context=ctx)
+        conn.request(
+            "GET",
+            "/sandboxes",
+            headers={"Authorization": f"Bearer {stack.tokens['alice']}"},
+        )
+        assert conn.getresponse().status == 200  # a verified TLS session, the same authentication
+        conn.close()
+        conn = http.client.HTTPSConnection(
+            "127.0.0.1", port, timeout=10, context=_ssl.create_default_context()
+        )
+        with pytest.raises(_ssl.SSLError):  # an unknown CA is refused by the client
+            conn.request("GET", "/sandboxes")
+        plain = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        plain.request("GET", "/sandboxes")
+        with pytest.raises(
+            (http.client.HTTPException, OSError)
+        ):  # plain HTTP on a TLS port gets no answer
+            plain.getresponse().read()
+    finally:
+        for s in servers:
+            s.shutdown()
+
+
+def test_gw_tls_a_stalled_handshake_does_not_block_other_clients(
+    stack: Stack, tmp_path: Path
+) -> None:
+    import socket as _socket
+    import ssl as _ssl
+
+    cert, key = _self_signed(tmp_path)
+    servers = gw.make_servers(stack.gateway, [], [], ["127.0.0.1:0"], gw.tls_context(cert, key))
+    for s in servers:
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+    port = servers[0].server_address[1]
+    stalled = _socket.create_connection(("127.0.0.1", port))  # connects and says nothing
+    try:
+        ctx = _ssl.create_default_context(cafile=cert)
+        conn = http.client.HTTPSConnection("127.0.0.1", port, timeout=5, context=ctx)
+        conn.request(
+            "GET",
+            "/sandboxes",
+            headers={"Authorization": f"Bearer {stack.tokens['alice']}"},
+        )
+        assert conn.getresponse().status == 200
+    finally:
+        stalled.close()
+        for s in servers:
+            s.shutdown()
+
+
+def test_gw_tls_listener_without_a_certificate_is_refused_at_start(
+    stack: Stack,
+) -> None:
+    with pytest.raises(ValueError, match="CUBE_GW_TLS_CERT"):
+        gw.make_servers(stack.gateway, [], [], ["127.0.0.1:0"], None)
