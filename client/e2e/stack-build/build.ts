@@ -162,11 +162,32 @@ export async function generate(s: Seed): Promise<void> {
 const ACTIVE = new Set(["BUILDING", "CORRECTING", "TESTING"]);
 
 /** Polls the builds until no Sub-Skill is being built, corrected or tested. */
+/** A build with no repository in its ISATVON and no match in the Admin catalogue pauses at `choose_repo` and asks the FDE (#756,
+ * ADR 0028). These scenarios have no catalogue: answer "no repository" (the code is generated), as the FDE would, or the build waits
+ * three days. The answer is idempotent per question. */
+export async function answerRepoQuestions(s: Seed): Promise<void> {
+  const asked = await ok<{ questions: { question: { sub_skill_id: string } }[] }>(
+    s.fde,
+    "GET",
+    `${wfPath(s)}/repo-questions`,
+  );
+  for (const q of asked.questions) {
+    await ok(
+      s.fde,
+      "POST",
+      `${wfPath(s)}/sub-skills/${q.question.sub_skill_id}/repo-answer`,
+      { action: "NO_REPO" },
+      { "Idempotency-Key": idem() },
+    );
+  }
+}
+
 export async function settledBuilds(s: Seed, timeout = 45 * 60_000): Promise<BuildsResponse> {
   let last: BuildsResponse | undefined;
   await expect
     .poll(
       async () => {
+        await answerRepoQuestions(s);
         last = await ok<BuildsResponse>(s.fde, "GET", `${wfPath(s)}/builds`);
         return last.sub_skills.filter((r) => ACTIVE.has(r.state)).length;
       },

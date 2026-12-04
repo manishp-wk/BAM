@@ -48,6 +48,9 @@ export function guard(baseURL: string | undefined): void {
 /** The real login: the portal's sign-in button, then Keycloak's identity-first pages. */
 export async function keycloakLogin(page: Page, portal: Portal, username: string, query = "") {
   await page.goto(`/login-${portal}${query}`);
+  // Wait for hydration before submitting: a click that beats it submits the form natively, and the page's CSP
+  // (form-action 'self') then blocks the redirect to Keycloak. A dev server over a slow edge loses this race.
+  await page.waitForLoadState("networkidle");
   // The BuLLM form requires a username and passes it to Keycloak as a login hint.
   await page.getByLabel("Username or email").fill(username);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
