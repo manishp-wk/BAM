@@ -93,6 +93,27 @@ def url(dsn: str) -> str:
     return make_url(DSN).set(database=name).render_as_string(hide_password=False)
 
 
+@pytest.fixture
+def restricted_role(db: str) -> Iterator[str]:
+    """Own a restricted role rather than depending on cluster-global sbam_app setup."""
+    name = "db02_role_" + uuid.uuid4().hex[:12]
+    with psycopg.connect(db, autocommit=True) as conn:
+        conn.execute(
+            sql.SQL("CREATE ROLE {} NOLOGIN NOSUPERUSER NOBYPASSRLS").format(sql.Identifier(name))
+        )
+        try:
+            conn.execute(sql.SQL("GRANT USAGE ON SCHEMA sbam TO {}").format(sql.Identifier(name)))
+            conn.execute(
+                sql.SQL("GRANT SELECT, INSERT, UPDATE ON sbam.project_members TO {}").format(
+                    sql.Identifier(name)
+                )
+            )
+            yield name
+        finally:
+            conn.execute(sql.SQL("DROP OWNED BY {}").format(sql.Identifier(name)))
+            conn.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(name)))
+
+
 def add(
     conn: psycopg.Connection[tuple[object, ...]], project: uuid.UUID = PA, user: uuid.UUID = UA
 ) -> None:
@@ -105,16 +126,20 @@ def add(
 
 @pytest.mark.parametrize("project,user", [(PB, UA), (PA, UB)])
 def test_db02_t01_t02_t03_t04_pg_rejects_cross_scope(
-    db: str, project: uuid.UUID, user: uuid.UUID
+    db: str, restricted_role: str, project: uuid.UUID, user: uuid.UUID
 ) -> None:
     migrate(url(db), "upgrade", THIS)
     with psycopg.connect(db) as conn:
-        conn.execute("SET LOCAL ROLE sbam_app")
+        conn.execute(sql.SQL("SET LOCAL ROLE {}").format(sql.Identifier(restricted_role)))
+        assert conn.execute(
+            "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user"
+        ).fetchone() == (False, False)
         add(conn)
     with pytest.raises(psycopg.errors.ForeignKeyViolation), psycopg.connect(db) as conn:
-        conn.execute("SET LOCAL ROLE sbam_app")
+        conn.execute(sql.SQL("SET LOCAL ROLE {}").format(sql.Identifier(restricted_role)))
         add(conn, project, user)
     with pytest.raises(psycopg.errors.ForeignKeyViolation), psycopg.connect(db) as conn:
+        conn.execute(sql.SQL("SET LOCAL ROLE {}").format(sql.Identifier(restricted_role)))
         conn.execute("UPDATE sbam.project_members SET tenant_id=%s", (B,))
     with psycopg.connect(db) as conn:
         assert conn.execute(

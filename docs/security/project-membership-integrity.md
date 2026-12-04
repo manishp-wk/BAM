@@ -22,8 +22,9 @@ rollback. Fence affected writes if that guarantee must remain continuous.
 ## Reproduce on a disposable PostgreSQL
 
 Use SCHEMA_CHECK_TEST_DSN for a dedicated scratch PostgreSQL, never a production/demo DSN or an
-application secret. The existing schema-check setup must provide sbam/sbam_app roles. Tests create
-and finally drop only their randomly named db02 databases. Keep credentials out of shared logs.
+application secret. The scratch connection must be able to create databases and roles. Tests create
+and finally drop randomly named db02 databases and a restricted NOLOGIN role; they do not require
+the cluster-global sbam_app role. Keep credentials out of shared logs.
 From server/, with the project's prepared dependency runtime:
 
 ```sh
