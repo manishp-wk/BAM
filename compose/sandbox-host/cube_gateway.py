@@ -21,7 +21,10 @@ logged; the access log has the principal, method, path and status only.
 Environment (all have safe defaults, see ops/cubesandbox/cubesandbox.env.example):
   CUBE_GW_KEYS, CUBE_GW_DB, CUBE_GW_API_UPSTREAM, CUBE_GW_PROXY_UPSTREAM, CUBE_GW_API_LISTEN,
   CUBE_GW_PROXY_LISTEN, CUBE_SANDBOX_DOMAIN, CUBE_GW_MAX_LIVE_TOTAL, CUBE_GW_MAX_LIVE_SHARED,
-  CUBE_GW_ALLOWED_PRIVATE, CUBE_GW_RECONCILE_GRACE_S, CUBE_GW_API_TLS_LISTEN, CUBE_GW_TLS_CERT, CUBE_GW_TLS_KEY
+  CUBE_GW_ALLOWED_PRIVATE, CUBE_GW_RECONCILE_GRACE_S, CUBE_GW_API_TLS_LISTEN, CUBE_GW_TLS_CERT, CUBE_GW_TLS_KEY,
+  CUBE_GW_EVIDENCE_UPSTREAM (host:port of the internal egress evidence service) and CUBE_GW_EVIDENCE_TOKEN_FILE (its reader token):
+  with both set the gateway serves GET /egress/<sandbox id> to the sandbox's OWNER (or an admin), so a developer's local BAM reads its
+  own per-run evidence through the same authenticated endpoint and never reaches the collector
 """
 
 from __future__ import annotations
@@ -58,6 +61,9 @@ HOP_BY_HOP = frozenset(
 )
 SANDBOX_HOST_RE = re.compile(r"^(\d{1,5})-([0-9A-Za-z-]{6,64})\.(.+)$")
 SANDBOX_PATH_RE = re.compile(r"^/sandboxes/([0-9A-Za-z-]{6,64})(/.*)?$")
+EVIDENCE_ID = re.compile(
+    r"^[A-Za-z0-9][A-Za-z0-9_-]{3,99}$"
+)  # a sandbox id; anything else is a 404 before any lookup
 MAX_BODY_BYTES = 1 << 20
 CHUNK = 64 * 1024
 IP_FREEBIND = getattr(
@@ -245,6 +251,14 @@ class Ledger:
         with self._lock:
             self._db.execute("DELETE FROM sandboxes WHERE id = ?", (rid,))
 
+    def owner_ever(self, sid: str) -> str | None:
+        """The owner of a sandbox, also after it was deleted: evidence is read after the run, often after the kill."""
+        with self._lock:
+            row = self._db.execute(
+                "SELECT owner FROM sandboxes WHERE id = ?", (sid,)
+            ).fetchone()
+        return row[0] if row else None
+
     def owner_of(self, sid: str) -> str | None:
         with self._lock:
             row = self._db.execute(
@@ -409,7 +423,11 @@ class Gateway:
         max_live_total: int,
         allowed_private: tuple[Any, ...] = (),
         max_live_shared: int | None = None,
+        evidence: "Upstream | None" = None,
+        evidence_token_file: str | None = None,
     ) -> None:
+        self.evidence = evidence
+        self.evidence_token_file = evidence_token_file
         self.keyring = keyring
         self.ledger = ledger
         self.api = api
@@ -556,6 +574,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._relay_buffered_raw(
                 200, body, "text/plain; version=0.0.4", p.name, started
             )
+        if route.startswith("/egress/"):
+            return self._egress(p, route[len("/egress/") :], started)
         if route == "/sandboxes" and self.command == "POST":
             try:
                 obj = json.loads(body or b"{}")
@@ -643,6 +663,59 @@ class Handler(http.server.BaseHTTPRequestHandler):
             )
         resp = gw.api.request(self.command, self.path, self._fwd(None), body or None)
         return self._relay_stream(resp, p.name, started)
+
+    def _egress(self, p: Principal, sid: str, started: float) -> None:
+        """Per-run egress evidence of ONE sandbox, for its owner only (an admin may read any).
+
+        Unknown, someone else's and malformed ids are the same 404, so an id cannot be probed. The internal collector's own
+        reader token is added here and never leaves the gateway; the caller's credential is not forwarded.
+        """
+        gw = self.gateway
+        if self.command != "GET" or not EVIDENCE_ID.match(sid):
+            return self._send_json(404, {"message": "not found"}, p.name, started)
+        if p.role != "admin" and gw.ledger.owner_ever(sid) != p.name:
+            return self._send_json(404, {"message": "not found"}, p.name, started)
+        if gw.evidence is None or not gw.evidence_token_file:
+            return self._send_json(
+                503,
+                {"message": "egress evidence is not configured on this gateway"},
+                p.name,
+                started,
+            )
+        try:
+            with open(gw.evidence_token_file, encoding="utf-8") as fh:
+                token = fh.read().strip()
+        except OSError:
+            return self._send_json(
+                503,
+                {"message": "egress evidence credential unavailable"},
+                p.name,
+                started,
+            )
+        resp = gw.evidence.request(
+            "GET",
+            f"/egress/{sid}",
+            {"Authorization": f"Bearer {token}"},
+            None,
+            timeout=30.0,
+        )
+        data = resp.read()
+        if resp.status not in (
+            200,
+            404,
+            409,
+            503,
+        ):  # the collector's contract; anything else is not evidence
+            return self._send_json(
+                502, {"message": "unexpected evidence response"}, p.name, started
+            )
+        self._relay_buffered_raw(
+            resp.status,
+            data,
+            resp.getheader("Content-Type") or "application/x-ndjson",
+            p.name,
+            started,
+        )
 
     def _relay_buffered_raw(
         self, status: int, body: bytes, ctype: str, who: str, started: float
@@ -901,7 +974,10 @@ def _env_list(name: str, default: str) -> list[str]:
 
 
 def build_from_env() -> Gateway:
+    evidence = os.environ.get("CUBE_GW_EVIDENCE_UPSTREAM", "").strip()
     return Gateway(
+        evidence=Upstream(evidence) if evidence else None,
+        evidence_token_file=os.environ.get("CUBE_GW_EVIDENCE_TOKEN_FILE") or None,
         keyring=Keyring(
             os.environ.get("CUBE_GW_KEYS", "/srv/data/cubesandbox/secrets/keys.json")
         ),
