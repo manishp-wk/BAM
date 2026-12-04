@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # sbam-llm-mock (E1.15): deterministic OpenAI-compatible upstream that Bifrost calls when LLM_PROVIDER=mock.
 # Fixtures are mounted at /fixtures (server/tests/llm-mock); the alias list is baked in from aliases.json.
-FROM python:3.12.15-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258
+FROM python:3.15.2-slim-bookworm@sha256:498829c717b1e59fc42f0e7865eafe4e04ca0f70a3769d4ae70ba218df54507c
 LABEL org.opencontainers.image.source="https://github.com/solutionsDigibull/BAM" \
       org.opencontainers.image.vendor="Digibull" \
       org.opencontainers.image.title="sbam-llm-mock"
